@@ -142,7 +142,7 @@ import UniformTypeIdentifiers
   }
 }
 
-private func formatBytes(_ value: Int64) -> String {
+func formatBytes(_ value: Int64) -> String {
   ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
 }
 
@@ -181,51 +181,46 @@ struct Content: View {
   @State private var confirm: URL?
   var body: some View {
     NavigationSplitView {
-      List(selection: $model.selection) {
-        Section("Pakete") {
-          ForEach(model.entries) { e in
-            Label(e.recipe.title, systemImage: e.active == nil ? "archivebox" : "shippingbox")
-              .tag(e.id)
-          }
+      PackageList(model: model)
+        .navigationTitle("CrateRoost")
+        .safeAreaInset(edge: .bottom) {
+          VStack(alignment: .leading, spacing: 5) {
+            HStack {
+              Text("Interne Paketgröße").font(.caption).foregroundStyle(.secondary)
+              Spacer()
+              Button(action: model.measureInventory) { Image(systemName: "arrow.clockwise") }
+                .buttonStyle(.borderless).accessibilityLabel("Paketgrößen neu messen")
+                .disabled(model.measuring)
+            }
+            if model.measuring {
+              Text("Größen werden gemessen …").font(.callout)
+            } else {
+              Text(formatBytes(model.totals.measured)).font(.title2.bold()).monospacedDigit()
+              Text(
+                formatBytes(model.totals.eligible) + " aus " + String(model.totals.eligibleCount)
+                  + " geprüften Paketen"
+              )
+              .font(.caption)
+              if model.totals.blockedCount > 0 {
+                Text(String(model.totals.blockedCount) + " weitere gesperrt").font(.caption)
+                  .foregroundStyle(.secondary)
+              }
+              if model.totals.incompleteCount > 0 {
+                Text(String(model.totals.incompleteCount) + " unvollständig gemessen").font(
+                  .caption
+                )
+                .foregroundStyle(.secondary)
+              }
+            }
+            Divider()
+            Menu("Paket hinzufügen") {
+              Button("Ordner als Paket …", action: model.addDirectory)
+              Button("Rezept importieren …", action: model.importRecipe)
+            }.menuStyle(.borderlessButton)
+          }.padding().background(.bar)
         }
-      }
-      .navigationTitle("CrateRoost")
-      .safeAreaInset(edge: .bottom) {
-        VStack(alignment: .leading, spacing: 5) {
-          HStack {
-            Text("Interne Paketgröße").font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            Button(action: model.measureInventory) { Image(systemName: "arrow.clockwise") }
-              .buttonStyle(.borderless).accessibilityLabel("Paketgrößen neu messen")
-              .disabled(model.measuring)
-          }
-          if model.measuring {
-            Text("Größen werden gemessen …").font(.callout)
-          } else {
-            Text(formatBytes(model.totals.measured)).font(.title2.bold()).monospacedDigit()
-            Text(
-              formatBytes(model.totals.eligible) + " aus " + String(model.totals.eligibleCount)
-                + " geprüften Paketen"
-            )
-            .font(.caption)
-            if model.totals.blockedCount > 0 {
-              Text(String(model.totals.blockedCount) + " weitere gesperrt").font(.caption)
-                .foregroundStyle(.secondary)
-            }
-            if model.totals.incompleteCount > 0 {
-              Text(String(model.totals.incompleteCount) + " unvollständig gemessen").font(.caption)
-                .foregroundStyle(.secondary)
-            }
-          }
-          Divider()
-          Menu("Paket hinzufügen") {
-            Button("Ordner als Paket …", action: model.addDirectory)
-            Button("Rezept importieren …", action: model.importRecipe)
-          }.menuStyle(.borderlessButton)
-        }.padding().background(.bar)
-      }
-      .navigationSplitViewColumnWidth(min: 205, ideal: 235)
-      .disabled(model.running || model.library == nil)
+        .navigationSplitViewColumnWidth(min: 205, ideal: 235)
+        .disabled(model.running || model.library == nil)
     } detail: {
       if let e = model.entries.first(where: { $0.id == model.selection }) {
         ScrollView {

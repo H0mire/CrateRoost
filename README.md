@@ -4,6 +4,10 @@ CrateRoost verwaltet zusammengehörige Ordner als Pakete auf macOS. Dazu gehöre
 
 ## Bibliothek und Größen
 
+Über der Paketliste wählt **Sortieren** die Reihenfolge. **Alphabetisch** berücksichtigt Zahlen in Paketnamen. **Zuletzt genutzt** zeigt die neueste von Spotlight gemeldete Nutzung einer Paketkomponente. **Größe** verwendet die gemessene Paketgröße beziehungsweise die Archivgröße bei ausgelagerten Paketen. Datum und Größe stehen beim jeweiligen Sortiermodus unter dem Paketnamen. Der Pfeil kehrt die Reihenfolge um. Fehlende Werte stehen in beiden Richtungen am Ende. CrateRoost merkt sich die Sortierung beim Beenden.
+
+Beim Auslagern speichert CrateRoost ein verfügbares Nutzungsdatum im lokalen Paketbeleg. Bei älteren Archiven und bei Datenpaketen ohne Spotlight-Eintrag kann das Datum fehlen.
+
 Die Seitenleiste zeigt die Gesamtgröße der vollständig gemessenen internen Pakete und den Anteil, der die Strukturprüfung bestanden hat. Die Prüfung läuft im Hintergrund und lässt sich mit dem Pfeil neben der Summe wiederholen. Die Detailansicht zeigt die Paketgröße und bei mehreren Komponenten den jeweiligen Anteil. Hardlinks auf dieselbe Datei zählen in der Summe einmal, auch über Paketgrenzen hinweg. Sparse-Dateien gehen mit belegten Blöcken ein. APFS-Klone und Snapshots können sich Blöcke teilen, daher kann der nach einem Transfer tatsächlich frei werdende Platz abweichen.
 
 Pakete mit externen Hardlinks, unlesbaren Verzeichnissen, fremden Eigentümern oder Spezialdateien erhalten einen Hinweis. Vollständig messbare, gesperrte Pakete zählen ausschließlich zur Gesamtgröße. Ob ein Programm oder eine Datei gerade geöffnet ist, prüft CrateRoost beim Verschieben. Externe Installationen, Archive, bloße Verweise und optionale Funde zählen nicht zur internen Summe.

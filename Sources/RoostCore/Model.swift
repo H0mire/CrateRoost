@@ -158,6 +158,7 @@ public struct Entry: Identifiable, Codable {
   public internal(set) var recipe: Recipe
   public var active: [URL]?
   public var archive: Archive?
+  public internal(set) var lastUsedBeforeArchive: Date?
   var retirement: UUID?
   var deleting: Int?
   var approved: Bool?

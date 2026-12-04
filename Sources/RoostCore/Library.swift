@@ -178,6 +178,9 @@ public final class Library {
         }
       }
     }
+    if let date = Entry.mostRecentUse(at: entry.usageLocations) {
+      entry.lastUsedBeforeArchive = max(entry.lastUsedBeforeArchive ?? date, date)
+    }
     let destination = directory.appendingPathComponent(
       entry.id + "-" + UUID().uuidString + ".roost")
     entry.packing = destination
