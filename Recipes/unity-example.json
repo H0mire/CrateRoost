@@ -1,0 +1,8 @@
+{
+  "id": "unity-6000.3.26f1",
+  "title": "Unity 6000.3.26f1",
+  "components": ["/Applications/Unity/Hub/Editor/6000.3.26f1"],
+  "archives": ["nas", "externalDisk"],
+  "externalInstall": false,
+  "closeApps": ["com.unity3d.UnityEditor5.x", "com.unity3d.unityhub"]
+}
