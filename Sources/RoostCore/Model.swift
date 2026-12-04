@@ -159,6 +159,10 @@ public struct Entry: Identifiable, Codable {
   public var active: [URL]?
   public var archive: Archive?
   public internal(set) var lastUsedBeforeArchive: Date?
+  var hardlinks: HardlinkSet?
+  var packingHardlinks: HardlinkSet?
+  public var linkedInstallPaths: [URL]? { hardlinks?.sources }
+  public var allowsExternalInstall: Bool { hardlinks == nil && recipe.allowsExternalInstall }
   var retirement: UUID?
   var deleting: Int?
   var approved: Bool?

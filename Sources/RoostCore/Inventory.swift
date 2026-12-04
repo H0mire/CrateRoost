@@ -81,7 +81,6 @@ public struct DirectoryUsage: Equatable {
     }
     for (inode, link) in links where link.found != link.expected {
       if let device { result.shared[FileKey(device: device, inode: inode)] = link.bytes }
-      result.issue = "Hardlink zu einer Datei außerhalb des Paketbestandteils."
     }
     if access(directory.deletingLastPathComponent().path, W_OK | X_OK) != 0 {
       result.issue = "Am Ursprung fehlt das Recht zum Verschieben."
@@ -94,6 +93,10 @@ public struct PackageUsage {
   public var parts: [String: DirectoryUsage] = [:]
   public var bytes: Int64 { allocatedTotal(parts.values) }
   public var issue: String? { parts.keys.sorted().compactMap { parts[$0]?.issue }.first }
+  public var sharedFileBytes: Int64 {
+    parts.values.reduce(into: [FileKey: Int64]()) { $0.merge($1.shared) { a, _ in a } }.values
+      .reduce(0, +)
+  }
   public var internalOnly = true
 
   /// Context for one package only. Shared references never contribute to the library total.
@@ -149,7 +152,7 @@ public struct InventoryTotals {
     let complete = internalPackages.filter { $0.parts.values.allSatisfy(\.complete) }
     let eligiblePackages = complete.filter { $0.issue == nil }
     measured = allocatedTotal(complete.flatMap { $0.parts.values })
-    eligible = eligiblePackages.reduce(0) { $0 + $1.bytes }
+    eligible = allocatedTotal(eligiblePackages.flatMap { $0.parts.values })
     eligibleCount = eligiblePackages.count
     blockedCount = complete.count - eligibleCount
     incompleteCount = packages.filter { !$0.parts.values.allSatisfy(\.complete) }.count

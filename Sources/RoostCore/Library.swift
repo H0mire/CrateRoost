@@ -191,6 +191,7 @@ public final class Library {
     }
     let destination = directory.appendingPathComponent(
       entry.id + "-" + UUID().uuidString + ".roost")
+    let prior = entry
     entry.packing = destination
     entry.packingPlace = place
     try save(entry)
@@ -203,15 +204,13 @@ public final class Library {
       throw error
     }
     var committed = false
-    let prior = entry
+    var pendingPins: HardlinkSet?
     defer {
       if !committed {
         do {
+          try pendingPins?.release()
           try fm.removeItem(at: destination)
-          var reverted = prior
-          reverted.packing = nil
-          reverted.packingPlace = nil
-          try save(reverted)
+          try save(prior)
         } catch { /* The persisted intent allows a retry after reconnecting. */  }
       }
     }
@@ -221,13 +220,41 @@ public final class Library {
     if entry.active != nil {
       report(.status("Bestand prüfen"))
       var estimatedBytes: Int64 = 0
-      for source in sources {
-        trees.append(try generation(source) { estimatedBytes += $0 })
+      var pins = HardlinkSet(id: UUID(), sources: sources)
+      for (i, source) in sources.enumerated() {
+        var files: [SharedFile] = []
+        trees.append(
+          try generation(
+            source, sharedFiles: { files = $0 }, estimateArchiveBytes: { estimatedBytes += $0 }))
+        if !files.isEmpty {
+          guard
+            let volume = try source.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+          else {
+            throw RoostError("Hardlinks benötigen ein Quellvolume mit stabiler Volume-ID.")
+          }
+          pins.components[i] = HardlinkSet.Component(volume: volume, files: files)
+        }
         if entry.recipe.selectedSupport?.contains(source.path) == true
           && DirectoryUsage.measure(source).containsCache
         {
           throw RoostError("Zusatzordner enthält einen Cache. Bitte aus dem Paket abwählen.")
         }
+      }
+      if !pins.components.isEmpty {
+        // Journal before adding any directory entries. Pinning changes inode ctime;
+        // capture the transfer baseline after every component has its pins.
+        entry.packingHardlinks = pins
+        try save(entry)
+        pendingPins = pins
+        try pins.pin()
+        for (i, component) in pins.components {
+          var files: [SharedFile] = []
+          trees[i] = try generation(sources[i], sharedFiles: { files = $0 })
+          guard files == component.files else {
+            throw RoostError("Hardlinks haben sich während der Prüfung geändert.")
+          }
+        }
+        try pins.verifyMembers(in: sources)
       }
       report(.begin("Archivieren", bytes: estimatedBytes, pass: 1, passes: 2))
       for (i, source) in sources.enumerated() {
@@ -258,6 +285,8 @@ public final class Library {
       folder: destination, place: place, parts: parts, trees: trees,
       bytes: parts.flatMap { $0 }.reduce(0) { $0 + Int64($1.size) })
     try verify(receipt, pass: 2, report)
+    entry.packingHardlinks = nil
+    if entry.active != nil { entry.hardlinks = pendingPins }
     entry.archive = receipt
     entry.packing = nil
     entry.packingPlace = nil
@@ -294,6 +323,10 @@ public final class Library {
       if try fm.contentsOfDirectory(atPath: old.folder.path).isEmpty {
         try fm.removeItem(at: old.folder)
       }
+    }
+    if entry.active != nil, let pins = entry.hardlinks {
+      try pins.release()
+      entry.hardlinks = nil
     }
     entry.obsolete = nil
     try save(entry)
@@ -333,6 +366,8 @@ public final class Library {
             throw RoostError("Quelle hat sich geändert.")
           }
         }
+        try entry.hardlinks?.verifyPins()
+        try entry.hardlinks?.verifyMembers(in: held)
         entry.approved = true
         try save(entry)
       } catch {
@@ -342,6 +377,7 @@ public final class Library {
         throw error
       }
     }
+    try entry.hardlinks?.verifyPins()
     for i in sources.indices where exists(held[i]) {
       guard !exists(sources[i]) else { throw RoostError("Ursprungspfad neu belegt.") }
       if entry.deleting != i {
@@ -368,7 +404,8 @@ public final class Library {
     guard entry.active == nil, !entry.needsRecovery, entry.archive != nil else {
       throw RoostError("Paket ist bereits installiert oder in Bearbeitung.")
     }
-    var targets = entry.recipe.originals
+    try entry.hardlinks?.verifyPins()
+    var targets = entry.linkedInstallPaths ?? entry.recipe.originals
     if let external {
       try ensureDirectory(external)
       if let allowed = entry.recipe.externalFolders,
@@ -376,7 +413,7 @@ public final class Library {
       {
         throw RoostError("Installationsordner ist nicht zugelassen.")
       }
-      guard entry.recipe.allowsExternalInstall, try Place.detect(external) == .externalDisk else {
+      guard entry.allowsExternalInstall, try Place.detect(external) == .externalDisk else {
         throw RoostError("Externe Installation ist für dieses Paket unzulässig.")
       }
       var volume = statfs()
@@ -417,6 +454,7 @@ public final class Library {
       }
       return "\(s.st_dev):\(s.st_ino)"
     }
+    try entry.hardlinks?.verifyPins()
     // A resumed install skips components already published at their target.
     let remaining = zip(targets, archive.parts).reduce(Int64(0)) { sum, pair in
       exists(pair.0) ? sum : sum + pair.1.reduce(Int64(0)) { $0 + Int64($1.size) }
@@ -456,6 +494,7 @@ public final class Library {
           try writePart(bytes, to: output) { report(.advance("Wiederherstellen", $0)) }
         }
       }
+      try entry.hardlinks?.reconnect(i, in: stage)
       entry.ready?[String(i)] = try identity(stage)
       try save(entry)
       unpacked = true
@@ -477,6 +516,7 @@ public final class Library {
         )
       }
     }
+    try entry.hardlinks?.verifyMembers(in: targets)
     entry.installVolume = nil
     entry.active = targets
     entry.obsolete = entry.archive
@@ -499,6 +539,8 @@ public final class Library {
         ".crateroost-" + ticket.uuidString + "-" + String(i))
       guard !exists(held) else { throw RoostError("Eine Komponente wird bereits freigegeben.") }
     }
+    try entry.hardlinks?.release()
+    entry.hardlinks = nil
     entry.retirement = nil
     try save(entry)
   }
@@ -512,7 +554,9 @@ public final class Library {
       let parent = staging.deletingLastPathComponent()
       try ensureDirectory(parent)
       guard try Place.detect(parent) == place else { throw RoostError("Archivvolume fehlt.") }
+      try entry.packingHardlinks?.release()
       if exists(staging) { try fm.removeItem(at: staging) }
+      entry.packingHardlinks = nil
       entry.packing = nil
       entry.packingPlace = nil
       try save(entry)

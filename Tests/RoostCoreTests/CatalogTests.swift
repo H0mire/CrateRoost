@@ -8,7 +8,7 @@ final class CatalogTests: XCTestCase {
 
   override func setUpWithError() throws {
     root = fm.homeDirectoryForCurrentUser.appendingPathComponent(
-      "CrateRoost Packages/catalog-" + UUID().uuidString)
+      "CrateRoost Packages/catalog-" + UUID().uuidString + ".noindex")
     try fm.createDirectory(at: root, withIntermediateDirectories: true)
   }
 
@@ -82,7 +82,7 @@ final class CatalogTests: XCTestCase {
     else {
       throw XCTSkip("VLC and two mounted test volumes required")
     }
-    let folder = "CrateRoost-Test-" + UUID().uuidString
+    let folder = "CrateRoost-Test-" + UUID().uuidString + ".noindex"
     let install = URL(fileURLWithPath: external).appendingPathComponent(folder)
     let store = URL(fileURLWithPath: nas).appendingPathComponent(folder)
     try fm.createDirectory(at: install, withIntermediateDirectories: false)

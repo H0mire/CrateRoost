@@ -253,12 +253,22 @@ struct Content: View {
                 Text(formatBytes(combined)).monospacedDigit()
               }.font(.callout).foregroundStyle(.secondary)
             }
-            ForEach(Array((e.active ?? e.recipe.originals).enumerated()), id: \.offset) { _, path in
+            ForEach(
+              Array((e.active ?? e.linkedInstallPaths ?? e.recipe.originals).enumerated()),
+              id: \.offset
+            ) { _, path in
               if let size = model.sizes[e.id]?.parts[path.path], e.recipe.components.count > 1 {
                 Text(formatBytes(size.bytes)).font(.caption).foregroundStyle(.secondary)
               }
               Text(path.path).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 .lineLimit(nil)
+            }
+            if let shared = model.sizes[e.id]?.sharedFileBytes, shared > 0 {
+              Label(
+                "Gemeinsam verknüpfte Dateien belegen weiterhin " + formatBytes(shared)
+                  + " auf dem Quellvolume.", systemImage: "link"
+              )
+              .font(.callout).foregroundStyle(.secondary)
             }
             if let issue = model.sizes[e.id]?.issue {
               Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -365,15 +375,18 @@ struct Content: View {
               }
               if e.active == nil && action == 0 {
                 Text("Installationsort").font(.title3.bold())
-                if e.recipe.allowsExternalInstall {
+                if e.allowsExternalInstall {
                   Picker("Laufwerk", selection: $external) {
                     Text("Ursprünglicher Pfad").tag(false)
                     Text("Externe Festplatte").tag(true)
                   }
                 } else {
-                  Label("Ursprünglicher Installationspfad", systemImage: "lock")
+                  Label(
+                    e.linkedInstallPaths == nil
+                      ? "Ursprünglicher Installationspfad"
+                      : "Bisheriger Installationspfad auf dem Hardlink-Volume", systemImage: "lock")
                 }
-                if external, e.recipe.allowsExternalInstall, let paths = e.recipe.externalFolders {
+                if external, e.allowsExternalInstall, let paths = e.recipe.externalFolders {
                   Menu("Zulässigen Installationsort wählen") {
                     ForEach(paths, id: \.self) { path in
                       Button(path) {
@@ -386,8 +399,8 @@ struct Content: View {
                 } else {
                   Button("Paket wiederherstellen") {
                     let target =
-                      external && e.recipe.allowsExternalInstall ? model.folder(.externalDisk) : nil
-                    if external && e.recipe.allowsExternalInstall && target == nil { return }
+                      external && e.allowsExternalInstall ? model.folder(.externalDisk) : nil
+                    if external && e.allowsExternalInstall && target == nil { return }
                     model.run { try $0.restore(e.id, external: target, reporting: $1) }
                   }.buttonStyle(.borderedProminent)
                 }

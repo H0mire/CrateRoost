@@ -10,7 +10,7 @@ final class TransferTests: XCTestCase {
   var library: Library!
   override func setUpWithError() throws {
     scope = fm.homeDirectoryForCurrentUser.appendingPathComponent(
-      "CrateRoost Packages/test-" + UUID().uuidString)
+      "CrateRoost Packages/test-" + UUID().uuidString + ".noindex")
     source = scope.appendingPathComponent("Payload")
     storage = scope.appendingPathComponent("Store")
     try fm.createDirectory(at: source, withIntermediateDirectories: true)
@@ -128,14 +128,115 @@ final class TransferTests: XCTestCase {
     try library.restore("fixed", external: nil) { _, _ in }
   }
 
-  func testHardLinksAcrossComponentBoundaryAreRejected() throws {
+  func testSharedInodeAcrossComponentsAndOutsideSurvivesRelocationAndRestart() throws {
+    let second = scope.appendingPathComponent("Second")
+    try fm.createDirectory(at: second, withIntermediateDirectories: false)
+    let inside = source.appendingPathComponent("inside")
+    let other = second.appendingPathComponent("other")
+    let alias = source.appendingPathComponent("alias")
+    let outside = scope.appendingPathComponent("not-the-same-name")
+    let renamed = scope.appendingPathComponent("renamed")
+    try Data("shared".utf8).write(to: inside)
+    for url in [alias, other, outside] { try fm.linkItem(at: inside, to: url) }
+    try register([source, second], portable: true)
+    try library.archive("example", directory: storage, place: .internalDisk) { _, _ in }
+    let entry = try XCTUnwrap(library.entries().first)
+    let pins = try XCTUnwrap(entry.hardlinks)
+    XCTAssertFalse(entry.allowsExternalInstall)
+    XCTAssertFalse(exists(source))
+    XCTAssertFalse(exists(second))
+    try fm.moveItem(at: outside, to: renamed)
+    let writer = try FileHandle(forWritingTo: renamed)
+    try writer.write(contentsOf: Data("newest".utf8))
+    try writer.close()
+    try library.archive("example", directory: scope, place: .internalDisk) { _, _ in }
+    library = nil
+    library = try Library(root: scope.appendingPathComponent("Registry"))
+    try library.restore("example", external: nil) { _, _ in }
+    var live = stat()
+    XCTAssertEqual(lstat(renamed.path, &live), 0)
+    XCTAssertEqual(live.st_nlink, 4)
+    for member in [inside, alias, other] {
+      var s = stat()
+      XCTAssertEqual(lstat(member.path, &s), 0)
+      XCTAssertEqual(s.st_ino, live.st_ino)
+      XCTAssertEqual(s.st_dev, live.st_dev)
+      XCTAssertEqual(try String(contentsOf: member), "newest")
+    }
+    for i in pins.components.keys { XCTAssertFalse(exists(try pins.directory(i))) }
+  }
+
+  func testReplacedPinPreservesArchiveAndCanRetry() throws {
     let file = source.appendingPathComponent("inside")
+    let outside = scope.appendingPathComponent("outside")
     try Data("shared".utf8).write(to: file)
-    try fm.linkItem(at: file, to: scope.appendingPathComponent("outside"))
+    try fm.linkItem(at: file, to: outside)
     try register([source])
+    try library.archive("example", directory: storage, place: .internalDisk) { _, _ in }
+    let entry = try XCTUnwrap(library.entries().first)
+    let pins = try XCTUnwrap(entry.hardlinks)
+    let inode = try XCTUnwrap(pins.components[0]?.files.first?.inode)
+    let pin = try pins.directory(0).appendingPathComponent(String(inode))
+    try fm.removeItem(at: pin)
+    try Data("different".utf8).write(to: pin)
+    XCTAssertThrowsError(try library.restore("example", external: nil) { _, _ in })
+    XCTAssertFalse(exists(source))
+    XCTAssertTrue(exists(try XCTUnwrap(entry.archive?.folder)))
+    XCTAssertEqual(try String(contentsOf: pin), "different")
+    try fm.removeItem(at: pin)
+    try fm.linkItem(at: outside, to: pin)
+    try library.restore("example", external: nil) { _, _ in }
+    XCTAssertFalse(exists(pin))
+    XCTAssertEqual(try String(contentsOf: file), "shared")
+  }
+
+  func testCancelledRetirementReleasesPins() throws {
+    let file = source.appendingPathComponent("inside")
+    let outside = scope.appendingPathComponent("outside")
+    try Data("shared".utf8).write(to: file)
+    try fm.linkItem(at: file, to: outside)
+    try register([source])
+    let handle = try FileHandle(forReadingFrom: file)
     XCTAssertThrowsError(
       try library.archive("example", directory: storage, place: .internalDisk) { _, _ in })
-    XCTAssertTrue(exists(file))
+    try handle.close()
+    let pins = try XCTUnwrap(library.entries().first?.hardlinks)
+    try library.cancelRetirement("example")
+    XCTAssertFalse(exists(try pins.directory(0)))
+    XCTAssertNil(try library.entries().first?.hardlinks)
+    var s = stat()
+    XCTAssertEqual(lstat(file.path, &s), 0)
+    XCTAssertEqual(s.st_nlink, 2)
+  }
+
+  func testResumeAfterInterruptedPinCreation() throws {
+    let member = source.appendingPathComponent("member")
+    let outside = scope.appendingPathComponent("outside")
+    try Data("shared".utf8).write(to: member)
+    try fm.linkItem(at: member, to: outside)
+    try register([source])
+    var entry = try XCTUnwrap(library.entries().first)
+    var s = stat()
+    XCTAssertEqual(lstat(member.path, &s), 0)
+    var pins = HardlinkSet(id: UUID(), sources: [source])
+    let volume = try XCTUnwrap(
+      source.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString)
+    pins.components[0] = .init(volume: volume, files: [.init(inode: s.st_ino, members: ["member"])])
+    let partial = storage.appendingPathComponent("partial.roost")
+    try fm.createDirectory(at: partial, withIntermediateDirectories: false)
+    entry.packing = partial
+    entry.packingPlace = .internalDisk
+    entry.packingHardlinks = pins
+    try library.save(entry)
+    try pins.pin()
+    library = nil
+    library = try Library(root: scope.appendingPathComponent("Registry"))
+    try library.resume("example") { _, _ in }
+    XCTAssertFalse(exists(try pins.directory(0)))
+    XCTAssertFalse(exists(partial))
+    try library.restore("example", external: nil) { _, _ in }
+    XCTAssertEqual(lstat(member.path, &s), 0)
+    XCTAssertEqual(s.st_nlink, 2)
   }
 
   func testNASPreferenceRejectsLocalDirectory() throws {
@@ -149,7 +250,7 @@ final class TransferTests: XCTestCase {
     guard let external = env["ROOST_TEST_EXTERNAL"], let nas = env["ROOST_TEST_NAS"] else {
       throw XCTSkip("Two test volumes required")
     }
-    let token = "CrateRoost-Test-" + UUID().uuidString
+    let token = "CrateRoost-Test-" + UUID().uuidString + ".noindex"
     let ext = URL(fileURLWithPath: external).appendingPathComponent(token)
     let remote = URL(fileURLWithPath: nas).appendingPathComponent(token)
     try fm.createDirectory(at: ext, withIntermediateDirectories: false)
@@ -177,6 +278,19 @@ final class TransferTests: XCTestCase {
     try library.archive("example", directory: target, place: .nas) { _, _ in }
     try library.restore("example", external: nil) { _, _ in }
     XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("88")), "file 88")
+
+    let file = source.appendingPathComponent("88")
+    let alias = scope.appendingPathComponent("outside")
+    try fm.linkItem(at: file, to: alias)
+    try library.archive("example", directory: target, place: .nas) { _, _ in }
+    XCTAssertThrowsError(try library.restore("example", external: ext) { _, _ in })
+    try library.restore("example", external: nil) { _, _ in }
+    var a = stat()
+    var b = stat()
+    XCTAssertEqual(lstat(file.path, &a), 0)
+    XCTAssertEqual(lstat(alias.path, &b), 0)
+    XCTAssertEqual(a.st_ino, b.st_ino)
+    XCTAssertEqual(a.st_nlink, 2)
   }
 }
 

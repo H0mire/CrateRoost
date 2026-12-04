@@ -29,11 +29,15 @@ func ensureDirectory(_ url: URL) throws {
 
 // inode, size and nanosecond mtime/ctime detect edits while tar reads. Renaming
 // the component itself changes its ctime, so omit only that root timestamp.
-func generation(_ root: URL, estimateArchiveBytes: ((Int64) -> Void)? = nil) throws -> String {
+func generation(
+  _ root: URL, sharedFiles: (([SharedFile]) -> Void)? = nil,
+  estimateArchiveBytes: ((Int64) -> Void)? = nil
+) throws -> String {
   var estimate: Int64 = 1024  // Two TAR end records.
   try ensureDirectory(root)
   var hash = SHA256()
   var links: [ino_t: (seen: Int, expected: Int)] = [:]
+  var members: [ino_t: [String]] = [:]
   var rootInfo = stat()
   guard lstat(root.path, &rootInfo) == 0 else { throw RoostError(root.path) }
   func visit(_ path: URL, _ relative: String) throws {
@@ -49,6 +53,10 @@ func generation(_ root: URL, estimateArchiveBytes: ((Int64) -> Void)? = nil) thr
       throw RoostError("Spezialdatei: \(path.path)")
     }
     if kind == S_IFREG && s.st_nlink > 1 {
+      if sharedFiles != nil {
+        members[s.st_ino, default: []].append(
+          String(decoding: relative.utf8.dropFirst(), as: UTF8.self))
+      }
       links[s.st_ino] = ((links[s.st_ino]?.seen ?? 0) + 1, Int(s.st_nlink))
     }
     if estimateArchiveBytes != nil {
@@ -68,10 +76,12 @@ func generation(_ root: URL, estimateArchiveBytes: ((Int64) -> Void)? = nil) thr
     }
   }
   try visit(root, "")
-  guard links.values.allSatisfy({ $0.seen == $0.expected }) else {
-    throw RoostError(
-      "Hardlink außerhalb der Komponente. Bitte den gemeinsamen übergeordneten Ordner als Komponente erfassen."
-    )
+  if let sharedFiles {
+    sharedFiles(
+      links.compactMap { inode, counts in
+        guard counts.seen < counts.expected, let paths = members[inode] else { return nil }
+        return SharedFile(inode: inode, members: paths)
+      }.sorted { $0.inode < $1.inode })
   }
   estimateArchiveBytes?(estimate)
   return hex(hash.finalize())

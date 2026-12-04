@@ -10,7 +10,7 @@ Beim Auslagern speichert CrateRoost ein verfügbares Nutzungsdatum im lokalen Pa
 
 Die Seitenleiste zeigt die Gesamtgröße der vollständig gemessenen internen Pakete und den Anteil, der die Strukturprüfung bestanden hat. Die Prüfung läuft im Hintergrund und lässt sich mit dem Pfeil neben der Summe wiederholen. Die Detailansicht zeigt die Paketgröße und bei mehreren Komponenten den jeweiligen Anteil. Hardlinks auf dieselbe Datei zählen in der Summe einmal, auch über Paketgrenzen hinweg. Sparse-Dateien gehen mit belegten Blöcken ein. APFS-Klone und Snapshots können sich Blöcke teilen, daher kann der nach einem Transfer tatsächlich frei werdende Platz abweichen.
 
-Pakete mit externen Hardlinks, unlesbaren Verzeichnissen, fremden Eigentümern oder Spezialdateien erhalten einen Hinweis. Vollständig messbare, gesperrte Pakete zählen ausschließlich zur Gesamtgröße. Ob ein Programm oder eine Datei gerade geöffnet ist, prüft CrateRoost beim Verschieben. Externe Installationen, Archive, bloße Verweise und optionale Funde zählen nicht zur internen Summe.
+Pakete mit unlesbaren Verzeichnissen, fremden Eigentümern oder Spezialdateien erhalten einen Hinweis. Vollständig messbare, gesperrte Pakete zählen ausschließlich zur Gesamtgröße. Ob ein Programm oder eine Datei gerade geöffnet ist, prüft CrateRoost beim Verschieben. Externe Installationen, Archive, bloße Verweise und optionale Funde zählen nicht zur internen Summe.
 
 ## Erkennung
 
@@ -40,6 +40,12 @@ Beim Schreiben berechnet CrateRoost SHA-256 für jeden Teil und liest ihn am Zie
 
 Der Zielort braucht Platz für das vollständige Archiv beziehungsweise die Installation. Liegen Quelle und Ziel **auf demselben Volume**, müssen dort während der Prüfung beide Fassungen Platz haben. Eine Verschiebung zwischen Archivorten kopiert die Teile direkt ohne Entpacken.
 
+### Gemeinsam verknüpfte Dateien
+
+Verweist ein Hardlink aus einem Paketbestandteil auf dieselbe Datei wie ein Eintrag außerhalb, legt CrateRoost vor dem Packen einen weiteren Hardlink in einem privaten Ordner neben dem Paketbestandteil an. Der Ordnername beginnt mit `.crateroost-links-`. Die Datei belegt ihren bisherigen Platz auf dem Quellvolume. Ihre Daten sind zusätzlich als Momentaufnahme im Archiv enthalten. Das NAS muss selbst keine Hardlinks unterstützen.
+
+Beim Zurückholen verknüpft CrateRoost die Paketpfade mit der ursprünglichen Datei. Änderungen an dieser Datei, die während der Auslagerung über einen anderen Namen erfolgt sind, werden damit auch im Paket sichtbar. Ein anderer Name darf umbenannt oder entfernt werden. Ersetzt ein Programm seinen eigenen Verzeichniseintrag durch eine neue Datei, folgt das Paket weiterhin der ursprünglichen Datei. Die Wiederherstellung erfolgt an den bisherigen Installationspfaden auf dem ursprünglichen Volume. Fehlt der private Hardlink oder wurde er ersetzt, stoppt die Wiederherstellung und das Archiv bleibt erhalten. Nach erfolgreicher Wiederherstellung entfernt CrateRoost seine zusätzlichen Hardlinks.
+
 ## Eigene Pakete
 
 **Paket hinzufügen → Ordner als Paket** erfasst einen zusammengehörigen Ordner am ursprünglichen Pfad. Für mehrere Komponenten und eigene Zielvorgaben dient **Rezept importieren**. Ein [Unity-Rezept](Recipes/unity-example.json) zeigt das Dateiformat.
@@ -55,7 +61,7 @@ Der Zielort braucht Platz für das vollständige Archiv beziehungsweise die Inst
 | `scopeNote` | Optionaler Hinweis zum Umfang des Pakets in der Detailansicht |
 | `closeApps` | Bundle-IDs der Anwendungen, die vor Auslagerung und Wiederherstellung beendet sein müssen |
 
-Zulässige Ursprünge liegen unter `/Applications`, `~/Applications`, `~/Library/Application Support` sowie in Unterordnern von `~/CrateRoost Packages`, `~/Documents`, `~/Projects` und `~/Datasets`. Weitere Ursprünge sind auf die Pfade der Datenpaketregeln beschränkt. Importierte Rezepte enthalten Daten und führen keine Skripte aus. Gemeinsam genutzte Abhängigkeiten müssen separat verwaltet werden. CrateRoost lehnt überlappende Paketordner, fremde Dateieigentümer, eingehängte Dateisysteme innerhalb einer Komponente, Spezialdateien und nach außen reichende Hardlinks ab. Die Portabilität eines selbst definierten Pakets muss sein Autor prüfen. Die App startet ohne Administratorrechte.
+Zulässige Ursprünge liegen unter `/Applications`, `~/Applications`, `~/Library/Application Support` sowie in Unterordnern von `~/CrateRoost Packages`, `~/Documents`, `~/Projects` und `~/Datasets`. Weitere Ursprünge sind auf die Pfade der Datenpaketregeln beschränkt. Importierte Rezepte enthalten Daten und führen keine Skripte aus. Gemeinsam genutzte Abhängigkeiten müssen separat verwaltet werden. CrateRoost lehnt überlappende Paketordner, fremde Dateieigentümer, eingehängte Dateisysteme innerhalb einer Komponente und Spezialdateien ab. Die Portabilität eines selbst definierten Pakets muss sein Autor prüfen. Die App startet ohne Administratorrechte.
 
 ## Unterbrechungen und Wiederherstellung
 

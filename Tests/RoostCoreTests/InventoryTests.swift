@@ -7,7 +7,7 @@ final class InventoryTests: XCTestCase {
   var root: URL!
   override func setUpWithError() throws {
     root = fm.homeDirectoryForCurrentUser.appendingPathComponent(
-      "CrateRoost Packages/measure-" + UUID().uuidString)
+      "CrateRoost Packages/measure-" + UUID().uuidString + ".noindex")
     try fm.createDirectory(at: root, withIntermediateDirectories: true)
   }
   override func tearDownWithError() throws { try fm.removeItem(at: root) }
@@ -26,7 +26,7 @@ final class InventoryTests: XCTestCase {
     try fm.linkItem(at: file, to: dir.appendingPathComponent("same"))
     XCTAssertEqual(DirectoryUsage.measure(dir).bytes, first.bytes)
     try fm.linkItem(at: file, to: root.appendingPathComponent("outside"))
-    XCTAssertNotNil(DirectoryUsage.measure(dir).issue)
+    XCTAssertNil(DirectoryUsage.measure(dir).issue)
     try fm.createDirectory(
       at: dir.appendingPathComponent("GPUCache"), withIntermediateDirectories: false)
     XCTAssertTrue(DirectoryUsage.measure(dir).containsCache)
@@ -35,7 +35,7 @@ final class InventoryTests: XCTestCase {
     XCTAssertNotNil(DirectoryUsage.measure(alias).issue)
   }
 
-  func testLibraryTotalCountsSharedFilesOnceBetweenBlockedPackages() throws {
+  func testLibraryTotalsCountSharedFilesOnceBetweenEligiblePackages() throws {
     let a = root.appendingPathComponent("a")
     let b = root.appendingPathComponent("b")
     for folder in [a, b] { try fm.createDirectory(at: folder, withIntermediateDirectories: false) }
@@ -50,8 +50,10 @@ final class InventoryTests: XCTestCase {
             externalInstall: false, closeApps: [])))
     }
     let total = InventoryTotals(packages)
-    XCTAssertEqual(total.blockedCount, 2)
-    XCTAssertEqual(total.eligible, 0)
+    XCTAssertEqual(total.blockedCount, 0)
+    XCTAssertEqual(total.eligibleCount, 2)
+    XCTAssertEqual(total.eligible, total.measured)
+    XCTAssertGreaterThan(packages[0].sharedFileBytes, 0)
     XCTAssertEqual(total.measured, DirectoryUsage.measure(root).bytes)
   }
 
