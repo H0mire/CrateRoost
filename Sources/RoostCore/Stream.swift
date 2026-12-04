@@ -29,7 +29,8 @@ func ensureDirectory(_ url: URL) throws {
 
 // inode, size and nanosecond mtime/ctime detect edits while tar reads. Renaming
 // the component itself changes its ctime, so omit only that root timestamp.
-func generation(_ root: URL) throws -> String {
+func generation(_ root: URL, estimateArchiveBytes: ((Int64) -> Void)? = nil) throws -> String {
+  var estimate: Int64 = 1024  // Two TAR end records.
   try ensureDirectory(root)
   var hash = SHA256()
   var links: [ino_t: (seen: Int, expected: Int)] = [:]
@@ -50,6 +51,12 @@ func generation(_ root: URL) throws -> String {
     if kind == S_IFREG && s.st_nlink > 1 {
       links[s.st_ino] = ((links[s.st_ino]?.seen ?? 0) + 1, Int(s.st_nlink))
     }
+    if estimateArchiveBytes != nil {
+      estimate += 512  // Base TAR header. PAX attributes can add records.
+      if kind == S_IFREG && (s.st_nlink == 1 || links[s.st_ino]?.seen == 1) {
+        estimate += ((s.st_size + 511) / 512) * 512
+      }
+    }
     let change = relative.isEmpty ? "-" : "\(s.st_ctimespec.tv_sec).\(s.st_ctimespec.tv_nsec)"
     let data =
       "\(relative.utf8.count):\(relative):\(s.st_ino):\(s.st_mode):\(s.st_size):\(s.st_mtimespec.tv_sec).\(s.st_mtimespec.tv_nsec):\(change)\n"
@@ -66,6 +73,7 @@ func generation(_ root: URL) throws -> String {
       "Hardlink außerhalb der Komponente. Bitte den gemeinsamen übergeordneten Ordner als Komponente erfassen."
     )
   }
+  estimateArchiveBytes?(estimate)
   return hex(hash.finalize())
 }
 
@@ -104,7 +112,7 @@ func tar(_ args: [String], writing: Bool, operation: (FileHandle) throws -> Void
   }
 }
 
-typealias ProgressFn = (String, Int64) -> Void
+typealias ProgressFn = (TransferEvent) -> Void
 func pack(_ source: URL, into root: URL, index: Int, progress: ProgressFn) throws -> [Part] {
   var parts: [Part] = []
   try tar(["--mac-metadata", "-cf", "-", "-C", source.path, "."], writing: false) { input in
@@ -129,7 +137,7 @@ func pack(_ source: URL, into root: URL, index: Int, progress: ProgressFn) throw
         try output.write(contentsOf: block)
         hash.update(data: block)
         count += block.count
-        progress("Archivieren", Int64(block.count))
+        progress(.advance("Archivieren", Int64(block.count)))
       }
       if count == 0 {
         try fm.removeItem(at: url)
@@ -144,7 +152,7 @@ func pack(_ source: URL, into root: URL, index: Int, progress: ProgressFn) throw
 }
 
 // Each part is authenticated before its bytes reach the extractor.
-func readPart(_ url: URL, _ part: Part) throws -> Data {
+func readPart(_ url: URL, _ part: Part, didRead: (Int64) -> Void = { _ in }) throws -> Data {
   try Task.checkCancellation()
   var s = stat()
   guard (1...partSize).contains(part.size), lstat(url.path, &s) == 0,
@@ -158,10 +166,24 @@ func readPart(_ url: URL, _ part: Part) throws -> Data {
     guard let block = try input.read(upToCount: min(bufferSize, part.size - data.count)),
       !block.isEmpty
     else { break }
+    try Task.checkCancellation()
     data.append(block)
+    didRead(Int64(block.count))
   }
   guard data.count == part.size, hex(SHA256.hash(data: data)) == part.sha256 else {
     throw RoostError("SHA-256 stimmt nicht: \(url.lastPathComponent)")
   }
   return data
+}
+
+// Write authenticated data in slices so a slow destination updates throughout a part.
+func writePart(_ bytes: Data, to output: FileHandle, didWrite: (Int64) -> Void) throws {
+  var offset = bytes.startIndex
+  while offset < bytes.endIndex {
+    try Task.checkCancellation()
+    let end = min(offset + bufferSize, bytes.endIndex)
+    try output.write(contentsOf: bytes[offset..<end])
+    didWrite(Int64(end - offset))
+    offset = end
+  }
 }

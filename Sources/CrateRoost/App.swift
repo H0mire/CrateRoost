@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
   @Published var selection: String?
   @Published var error: String?
   @Published var running = false
-  @Published var status = ""
+  @Published var transfer = TransferMeter()
   @Published var sizes: [String: PackageUsage] = [:]
   @Published var measuring = false
   @Published var totals = InventoryTotals([])
@@ -102,37 +102,30 @@ import UniformTypeIdentifiers
       return nil
     }
   }
-  func run(_ operation: @escaping (Library, (String, Int64) -> Void) throws -> Void) {
+  func run(_ operation: @escaping (Library, (TransferEvent) -> Void) throws -> Void) {
     guard let library, !running else { return }
     running = true
-    status = "Vorbereiten"
+    transfer = TransferMeter()
+    let (updates, continuation) = AsyncStream<TransferMeter>.makeStream(
+      bufferingPolicy: .bufferingNewest(1))
+    let task = Task.detached { () -> String? in
+      defer { continuation.finish() }
+      var meter = TransferMeter()
+      var lastUpdate = -Double.infinity
+      do {
+        try operation(library) { event in
+          let now = ProcessInfo.processInfo.systemUptime
+          meter.record(event, at: now)
+          if case .advance = event, now - lastUpdate < 0.25 { return }
+          lastUpdate = now
+          continuation.yield(meter)
+        }
+        return nil
+      } catch { return error.localizedDescription }
+    }
+    worker = task
     Task {
-      let task = Task.detached { () -> String? in
-        var last = Date.distantPast
-        var phase = ""
-        var transferred: Int64 = 0
-        do {
-          try operation(library) { label, delta in
-            if phase != label {
-              phase = label
-              transferred = 0
-              last = .distantPast
-            }
-            transferred += delta
-            if Date().timeIntervalSince(last) > 0.25 {
-              last = Date()
-              let text =
-                label
-                + (transferred > 0
-                  ? " · " + ByteCountFormatter.string(fromByteCount: transferred, countStyle: .file)
-                  : "")
-              Task { @MainActor in self.status = text }
-            }
-          }
-          return nil
-        } catch { return error.localizedDescription }
-      }
-      worker = task
+      for await snapshot in updates { transfer = snapshot }
       let failure = await task.value
       worker = nil
       running = false
@@ -148,6 +141,7 @@ func formatBytes(_ value: Int64) -> String {
 
 private let accent = Color(red: 0.15, green: 0.48, blue: 0.43)
 struct Content: View {
+  @Binding var nasFolder: Data?
   @ObservedObject var model: Catalog
   @State private var related: [RelatedDirectory] = []
   @State private var readingReferences: Set<URL> = []
@@ -353,12 +347,9 @@ struct Content: View {
             Divider()
             if model.running {
               Button("Abbrechen") { model.cancel() }.buttonStyle(.borderless)
-              HStack {
-                ProgressView().controlSize(.small)
-                Text(model.status).monospacedDigit()
-              }.accessibilityElement(children: .combine)
+              TransferStatus(meter: model.transfer)
             } else if e.needsRecovery {
-              Button("Transfer fortsetzen") { model.run { try $0.resume(e.id, progress: $1) } }
+              Button("Transfer fortsetzen") { model.run { try $0.resume(e.id, reporting: $1) } }
                 .buttonStyle(.borderedProminent)
               if e.canCancelRetirement {
                 Button("Installation behalten") {
@@ -387,7 +378,7 @@ struct Content: View {
                     ForEach(paths, id: \.self) { path in
                       Button(path) {
                         model.run {
-                          try $0.restore(e.id, external: URL(fileURLWithPath: path), progress: $1)
+                          try $0.restore(e.id, external: URL(fileURLWithPath: path), reporting: $1)
                         }
                       }
                     }
@@ -397,7 +388,7 @@ struct Content: View {
                     let target =
                       external && e.recipe.allowsExternalInstall ? model.folder(.externalDisk) : nil
                     if external && e.recipe.allowsExternalInstall && target == nil { return }
-                    model.run { try $0.restore(e.id, external: target, progress: $1) }
+                    model.run { try $0.restore(e.id, external: target, reporting: $1) }
                   }.buttonStyle(.borderedProminent)
                 }
               } else {
@@ -405,7 +396,19 @@ struct Content: View {
                 Picker("Speicherort", selection: $place) {
                   ForEach(e.recipe.archives, id: \.self) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
-                if let paths = e.recipe.archiveFolders?[place.rawValue] {
+                let paths = e.recipe.archiveFolders?[place.rawValue]
+                if place == .nas, let bookmark = nasFolder,
+                  NASArchiveFolder.isAllowed(bookmark, folders: paths)
+                {
+                  if let path = NASArchiveFolder.displayPath(bookmark) {
+                    Text(path).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                  }
+                  Button(e.active == nil ? "Archiv verlegen …" : "Paket auslagern …") {
+                    do { confirm = try NASArchiveFolder.resolve(bookmark) } catch {
+                      model.error = error.localizedDescription
+                    }
+                  }.buttonStyle(.borderedProminent).disabled(model.sizes[e.id]?.issue != nil)
+                } else if let paths {
                   Menu("Zulässigen Archivordner wählen") {
                     ForEach(paths, id: \.self) { path in
                       Button(path) { confirm = URL(fileURLWithPath: path) }
@@ -434,9 +437,14 @@ struct Content: View {
           related = data
         }
         .onChange(of: e.id, initial: true) { _, _ in
-          place = e.recipe.archives.first ?? .externalDisk
+          place =
+            nasFolder != nil && e.recipe.archives.contains(.nas)
+            ? .nas : e.recipe.archives.first ?? .externalDisk
           external = false
           action = 0
+        }
+        .onChange(of: nasFolder) { _, folder in
+          if folder != nil, e.recipe.archives.contains(.nas) { place = .nas }
         }
         .confirmationDialog(
           "Paket nach der Prüfung verschieben?",
@@ -444,7 +452,7 @@ struct Content: View {
         ) {
           if let target = confirm {
             Button("Verschieben") {
-              model.run { try $0.archive(e.id, directory: target, place: place, progress: $1) }
+              model.run { try $0.archive(e.id, directory: target, place: place, reporting: $1) }
               confirm = nil
             }
           }
@@ -477,9 +485,11 @@ struct Content: View {
 }
 
 @main struct CrateRoostApp: App {
+  @AppStorage("nasArchiveFolder") private var nasFolder: Data?
   @StateObject private var model = Catalog()
   var body: some Scene {
-    Window("CrateRoost", id: "library") { Content(model: model) }
+    Window("CrateRoost", id: "library") { Content(nasFolder: $nasFolder, model: model) }
       .defaultSize(width: 940, height: 610)
+    Settings { ArchiveSettings(nasFolder: $nasFolder) }
   }
 }

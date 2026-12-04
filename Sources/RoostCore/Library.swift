@@ -17,9 +17,11 @@ public final class Library {
       String(s.st_ctimespec.tv_sec), String(s.st_ctimespec.tv_nsec),
     ].joined(separator: "|")
   }
-  private func checkedPart(_ url: URL, _ part: Part) throws -> Data {
+  private func checkedPart(_ url: URL, _ part: Part, didRead: (Int64) -> Void = { _ in }) throws
+    -> Data
+  {
     let before = try signature(url, part)
-    let bytes = try readPart(url, part)
+    let bytes = try readPart(url, part, didRead: didRead)
     if try signature(url, part) == before {
       checked[url] = before
     } else {
@@ -139,6 +141,12 @@ public final class Library {
   public func archive(_ id: String, directory: URL, place: Place, progress: (String, Int64) -> Void)
     throws
   {
+    try archive(id, directory: directory, place: place, reporting: { $0.notify(progress) })
+  }
+
+  public func archive(
+    _ id: String, directory: URL, place: Place, reporting report: (TransferEvent) -> Void
+  ) throws {
     var entry = try load(id)
     guard !entry.needsRecovery, entry.recipe.archives.contains(place) else {
       throw RoostError("Archivziel unzulässig.")
@@ -211,26 +219,34 @@ public final class Library {
     var trees = [String]()
     let old = entry.archive
     if entry.active != nil {
-      for (i, source) in sources.enumerated() {
-        progress("Bestand prüfen", 0)
-        let before = try generation(source)
+      report(.status("Bestand prüfen"))
+      var estimatedBytes: Int64 = 0
+      for source in sources {
+        trees.append(try generation(source) { estimatedBytes += $0 })
         if entry.recipe.selectedSupport?.contains(source.path) == true
           && DirectoryUsage.measure(source).containsCache
         {
           throw RoostError("Zusatzordner enthält einen Cache. Bitte aus dem Paket abwählen.")
         }
-        parts.append(try pack(source, into: destination, index: i, progress: progress))
-        guard try generation(source) == before else {
+      }
+      report(.begin("Archivieren", bytes: estimatedBytes, pass: 1, passes: 2))
+      for (i, source) in sources.enumerated() {
+        parts.append(try pack(source, into: destination, index: i, progress: report))
+        guard try generation(source) == trees[i] else {
           throw RoostError("Paket wurde während des Lesens verändert.")
         }
-        trees.append(before)
       }
     } else if let old {
+      report(.begin("Übertragen", bytes: old.bytes, pass: 1, passes: 2))
       for (i, group) in old.parts.enumerated() {
         for (j, part) in group.enumerated() {
           let bytes = try checkedPart(partURL(old.folder, i, j), part)
-          try bytes.write(to: partURL(destination, i, j), options: .withoutOverwriting)
-          progress("Übertragen", Int64(bytes.count))
+          let url = partURL(destination, i, j)
+          let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+          guard fd >= 0 else { throw RoostError("Archivteil kann nicht angelegt werden.") }
+          let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+          try writePart(bytes, to: output) { report(.advance("Übertragen", $0)) }
+          try output.close()
         }
       }
       parts = old.parts
@@ -241,7 +257,7 @@ public final class Library {
     let receipt = Archive(
       folder: destination, place: place, parts: parts, trees: trees,
       bytes: parts.flatMap { $0 }.reduce(0) { $0 + Int64($1.size) })
-    try verify(receipt, progress)
+    try verify(receipt, pass: 2, report)
     entry.archive = receipt
     entry.packing = nil
     entry.packingPlace = nil
@@ -251,7 +267,8 @@ public final class Library {
       to: destination.appendingPathComponent("receipt.json"), options: .atomic)
     try save(entry)
     committed = true
-    if entry.retirement != nil { try retire(&entry, progress) }
+    if entry.retirement != nil { try retire(&entry, report) }
+    report(.status("Abschließen"))
     try cleanup(&entry)
   }
   private func cleanup(_ entry: inout Entry) throws {
@@ -281,16 +298,19 @@ public final class Library {
     entry.obsolete = nil
     try save(entry)
   }
-  private func verify(_ archive: Archive, _ progress: (String, Int64) -> Void) throws {
+  private func verify(_ archive: Archive, pass: Int, _ report: ProgressFn) throws {
+    report(.begin("Prüfsummen vergleichen", bytes: archive.bytes, pass: pass, passes: pass))
     try ensureDirectory(archive.folder)
     for (i, group) in archive.parts.enumerated() {
       for (j, part) in group.enumerated() {
-        _ = try checkedPart(partURL(archive.folder, i, j), part)
-        progress("Prüfsummen vergleichen", Int64(part.size))
+        _ = try checkedPart(partURL(archive.folder, i, j), part) {
+          report(.advance("Prüfsummen vergleichen", $0))
+        }
       }
     }
   }
-  private func retire(_ entry: inout Entry, _ progress: (String, Int64) -> Void) throws {
+  private func retire(_ entry: inout Entry, _ report: ProgressFn) throws {
+    report(.status("Quelle prüfen"))
     guard let ticket = entry.retirement, let sources = entry.active, let archive = entry.archive,
       archive.trees.count == sources.count
     else { throw RoostError("Unvollständiger Auslagerungsauftrag.") }
@@ -328,7 +348,7 @@ public final class Library {
         entry.deleting = i
         try save(entry)
       }
-      progress("Bestätigte Quelle freigeben", 0)
+      report(.status("Bestätigte Quelle freigeben"))
       try fm.removeItem(at: held[i])
     }
     entry.approved = nil
@@ -338,6 +358,12 @@ public final class Library {
     try save(entry)
   }
   public func restore(_ id: String, external: URL?, progress: (String, Int64) -> Void) throws {
+    try restore(id, external: external, reporting: { $0.notify(progress) })
+  }
+
+  public func restore(_ id: String, external: URL?, reporting report: (TransferEvent) -> Void)
+    throws
+  {
     var entry = try load(id)
     guard entry.active == nil, !entry.needsRecovery, entry.archive != nil else {
       throw RoostError("Paket ist bereits installiert oder in Bearbeitung.")
@@ -377,9 +403,9 @@ public final class Library {
     entry.restoreID = UUID()
     entry.ready = [:]
     try save(entry)
-    try install(&entry, progress)
+    try install(&entry, report)
   }
-  private func install(_ entry: inout Entry, _ progress: (String, Int64) -> Void) throws {
+  private func install(_ entry: inout Entry, _ report: ProgressFn) throws {
     guard let targets = entry.restoring, let ticket = entry.restoreID, let archive = entry.archive,
       archive.parts.count == targets.count
     else { throw RoostError("Unvollständiger Wiederherstellungsauftrag.") }
@@ -391,6 +417,11 @@ public final class Library {
       }
       return "\(s.st_dev):\(s.st_ino)"
     }
+    // A resumed install skips components already published at their target.
+    let remaining = zip(targets, archive.parts).reduce(Int64(0)) { sum, pair in
+      exists(pair.0) ? sum : sum + pair.1.reduce(Int64(0)) { $0 + Int64($1.size) }
+    }
+    report(.begin("Wiederherstellen", bytes: remaining, pass: 1, passes: 1))
     for (i, target) in targets.enumerated() {
       let parent = target.deletingLastPathComponent()
       let origin = target.path == entry.recipe.originals[i].path
@@ -421,14 +452,15 @@ public final class Library {
       defer { if !unpacked && exists(stage) { try? fm.removeItem(at: stage) } }
       try tar(["--mac-metadata", "-xpf", "-", "-C", stage.path], writing: true) { output in
         for (j, part) in archive.parts[i].enumerated() {
-          try output.write(contentsOf: checkedPart(partURL(archive.folder, i, j), part))
-          progress("Wiederherstellen", Int64(part.size))
+          let bytes = try checkedPart(partURL(archive.folder, i, j), part)
+          try writePart(bytes, to: output) { report(.advance("Wiederherstellen", $0)) }
         }
       }
       entry.ready?[String(i)] = try identity(stage)
       try save(entry)
       unpacked = true
     }
+    report(.status("Installation abschließen"))
     try closedApps(entry)
     for (i, target) in targets.enumerated() {
       let stage = target.deletingLastPathComponent().appendingPathComponent(
@@ -453,6 +485,7 @@ public final class Library {
     entry.restoreID = nil
     entry.ready = nil
     try save(entry)
+    report(.status("Abschließen"))
     try cleanup(&entry)
   }
   public func cancelRetirement(_ id: String) throws {
@@ -470,6 +503,10 @@ public final class Library {
     try save(entry)
   }
   public func resume(_ id: String, progress: (String, Int64) -> Void) throws {
+    try resume(id, reporting: { $0.notify(progress) })
+  }
+
+  public func resume(_ id: String, reporting report: (TransferEvent) -> Void) throws {
     var entry = try load(id)
     if let staging = entry.packing, let place = entry.packingPlace {
       let parent = staging.deletingLastPathComponent()
@@ -479,15 +516,16 @@ public final class Library {
       entry.packing = nil
       entry.packingPlace = nil
       try save(entry)
-      try self.archive(id, directory: parent, place: place, progress: progress)
+      try self.archive(id, directory: parent, place: place, reporting: report)
       return
     }
     if entry.retirement != nil, let archive = entry.archive {
-      try verify(archive, progress)
-      try retire(&entry, progress)
+      try verify(archive, pass: 1, report)
+      try retire(&entry, report)
     } else if entry.restoring != nil {
-      try install(&entry, progress)
+      try install(&entry, report)
     }
+    report(.status("Abschließen"))
     try cleanup(&entry)
   }
 }

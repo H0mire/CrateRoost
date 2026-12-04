@@ -138,6 +138,12 @@ final class TransferTests: XCTestCase {
     XCTAssertTrue(exists(file))
   }
 
+  func testNASPreferenceRejectsLocalDirectory() throws {
+    XCTAssertThrowsError(try NASArchiveFolder.bookmark(for: storage))
+    let local = try storage.bookmarkData()
+    XCTAssertThrowsError(try NASArchiveFolder.resolve(local))
+  }
+
   func testMountedVolumeRoundTrip() throws {
     let env = ProcessInfo.processInfo.environment
     guard let external = env["ROOST_TEST_EXTERNAL"], let nas = env["ROOST_TEST_NAS"] else {
@@ -150,18 +156,25 @@ final class TransferTests: XCTestCase {
     defer { try? fm.removeItem(at: ext) }
     try fm.createDirectory(at: remote, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: remote) }
+    let bookmark = try NASArchiveFolder.bookmark(for: remote)
+    let target = try NASArchiveFolder.resolve(bookmark)
+    XCTAssertEqual(target.path, remote.path)
+    XCTAssertEqual(NASArchiveFolder.displayPath(bookmark), remote.path)
+    XCTAssertTrue(NASArchiveFolder.isAllowed(bookmark, folders: nil))
+    XCTAssertTrue(NASArchiveFolder.isAllowed(bookmark, folders: [remote.path]))
+    XCTAssertFalse(NASArchiveFolder.isAllowed(bookmark, folders: [ext.path]))
     for i in 0..<160 {
       try Data("file \(i)".utf8).write(to: source.appendingPathComponent(String(i)))
     }
     try register([source], portable: true)
-    try library.archive("example", directory: remote, place: .nas) { _, _ in }
+    try library.archive("example", directory: target, place: .nas) { _, _ in }
     let old = try XCTUnwrap(library.entries().first?.archive)
     try library.archive("example", directory: ext, place: .externalDisk) { _, _ in }
     XCTAssertFalse(exists(partURL(old.folder, 0, 0)))
     try library.restore("example", external: ext) { _, _ in }
     let installed = try XCTUnwrap(library.entries().first?.active?.first)
     XCTAssertEqual(try fm.contentsOfDirectory(atPath: installed.path).count, 160)
-    try library.archive("example", directory: remote, place: .nas) { _, _ in }
+    try library.archive("example", directory: target, place: .nas) { _, _ in }
     try library.restore("example", external: nil) { _, _ in }
     XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("88")), "file 88")
   }

@@ -19,14 +19,20 @@ Pakete mit externen Hardlinks, unlesbaren Verzeichnissen, fremden Eigentümern o
 - **Optionale Zusatzdaten.** Unter **Zugehörige Daten** erscheinen Größe, Pfad und Zuordnungsgrund. OBS-Profile und Szenensammlungen werden anhand ihres spezifischen Ordners erkannt. Allgemeine Vorschläge in Application Support beruhen auf Bundle-ID oder Programmnamen. Die Auswahl erfolgt einzeln und wird vor dem Verschieben erneut geprüft. Bei weiteren bekannten Kopien der App, überlappenden Paketen oder erkannten Cache-Verzeichnissen wird der Ordner nicht angeboten. Mit aktivierten Zusatzdaten erfolgt die Wiederherstellung am Originalpfad.
 - **Gemeinsame und externe Daten.** Das Android-SDK am Standardpfad und in DAZ Studio konfigurierte Inhaltsbibliotheken erscheinen mit Datenträger als Verweise. **Größe messen** ermittelt ihren Umfang nach Ordnerauswahl. Der letzte Messwert bleibt mit Zeitstempel sichtbar. **Mit verknüpften Beständen** zeigt den Umfang des einzelnen Pakets einschließlich seiner gemessenen Verweise über Laufwerke hinweg. Interne SDKs können ein eigenes Paket bilden. Globale Cache-Verzeichnisse werden nicht als Pakete gesammelt.
 
+## NAS-Archivordner
+
+Unter **CrateRoost → Einstellungen …** (⌘,) lässt sich ein Ordner auf einer eingebundenen, beschreibbaren Netzwerkfreigabe festlegen. CrateRoost wählt dann bei geeigneten Paketen **NAS** vor und zeigt den Zielpfad vor dem Verschieben. Schränkt das Rezept die zulässigen Ordner ein, gilt seine Auswahlliste. Bestehende Archive behalten ihren Speicherort. **Auswahl aufheben** aktiviert wieder die Ordnerauswahl bei jedem NAS-Transfer.
+
 ## Unity auslagern
 
 1. Unity Editor und Unity Hub beenden.
 2. In CrateRoost die installierte Editorversion auswählen. Der Versionsordner umfasst Editor, Hub-Metadaten und die installierten Build-Module einschließlich eingebetteter SDKs. Die aufklappbare Modulliste stammt aus der Auswahl in `modules.json`.
-3. **NAS** auswählen und einen Ordner auf der eingebundenen Freigabe bestätigen. Nach Übertragung und Prüfung gibt CrateRoost den lokalen Versionsordner frei.
+3. **NAS** auswählen und das Archivziel bestätigen. Nach Übertragung und Prüfung gibt CrateRoost den lokalen Versionsordner frei.
 4. Zum Weiterarbeiten das Archivvolume verbinden und **Paket wiederherstellen** wählen. Unity erhält seinen ursprünglichen Hub-Pfad. Projekte, gemeinsam genutzte Programme, Hub und Lizenzen liegen außerhalb dieses Rezepts.
 
 ## Datenübertragung und Platzbedarf
+
+Während des Transfers zeigt CrateRoost den Fortschritt, die Datenrate der laufenden Phase in MB/s und die geschätzte Restzeit für die verbleibenden Datenphasen. Beim Archivieren umfasst die Schätzung auch das anschließende Lesen zur Prüfsummenkontrolle. Die Größe des TAR-Stroms wird beim Prüfen des Quellbestands geschätzt. Sobald das Archiv vorliegt, gelten die tatsächlichen Teilgrößen. Für die abschließende Prüfung und Freigabe der Quellpfade zeigt die App den Arbeitsschritt an.
 
 Der macOS-Systemarchivierer schreibt einen unkomprimierten PAX/TAR-Datenstrom in eine Pipe. Pro Komponente legt CrateRoost am Ziel nummerierte Teile von maximal 64 MiB an. Ein NAS bekommt dadurch wenige große Dateien. Auf dem Quellvolume entsteht kein Zwischenarchiv. Die Datenträger müssen nur am Mac eingebunden sein.
 
