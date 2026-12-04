@@ -2,6 +2,21 @@
 
 CrateRoost ist eine native macOS-App zum Auslagern zusammengehöriger Programme und Abhängigkeiten. Ein Rezept benennt die verwalteten Ordner und die erlaubten Archiv- und Installationsorte. CrateRoost zeigt diese Vorgaben in SwiftUI an und prüft sie vor jedem Transfer erneut.
 
+## Mitgelieferte Pakete
+
+Beim Start erkennt CrateRoost installierte Unity-Hub-Versionen und die folgenden Anwendungen in `/Applications`. Für die sechs App-Rezepte prüft es Bundle-ID und ausführbare Datei. Bereits registrierte und ausgelagerte Pakete behalten ihre Zuordnung.
+
+| Paket | Umfang | Installationsziel beim Zurückholen |
+| --- | --- | --- |
+| Android Studio | IDE mit eingebetteter Java-Laufzeit und mitgelieferten Plugins. Separate SDKs, Emulatoren und Projekte bleiben lokal. | Originalpfad |
+| 3D Slicer | Programm und im Bundle installierte Module und Erweiterungen | Originalpfad |
+| GIMP | Editor mit mitgelieferten Bibliotheken und Werkzeugen | Originalpfad |
+| OBS Studio | Programm mit eingebetteten Plug-ins und Frameworks. Profile, Szenensammlungen und Aufnahmen außerhalb der App bleiben lokal. | Originalpfad |
+| VLC | Player einschließlich Codecs und Plug-ins | Originalpfad oder externe APFS-/HFS+-Platte |
+| IINA | Player einschließlich eingebetteter Wiedergabebibliotheken | Originalpfad |
+
+Die sechs Rezepte verwalten jeweils das vollständige App-Bundle. Einstellungen, Arbeitsdateien und Caches außerhalb dieser Bundles bleiben an ihrem Speicherort.
+
 ## Unity auslagern
 
 1. Unity Editor und Unity Hub beenden.
@@ -19,7 +34,7 @@ Der Zielort braucht Platz für das vollständige Archiv beziehungsweise die Inst
 
 ## Eigene Pakete
 
-Ein [Unity-Rezept](Recipes/unity-example.json) zeigt das Dateiformat. Unity-Hub-Installationen werden beim App-Start automatisch erfasst. Andere Pakete lassen sich über **Rezept importieren** hinzufügen.
+Ein [Unity-Rezept](Recipes/unity-example.json) zeigt das Dateiformat. Weitere Pakete lassen sich über **Rezept importieren** hinzufügen.
 
 | Feld | Bedeutung |
 | --- | --- |
@@ -29,6 +44,7 @@ Ein [Unity-Rezept](Recipes/unity-example.json) zeigt das Dateiformat. Unity-Hub-
 | `archiveFolders` | Optionale Zuordnung einer Speicherart zu einer Liste absoluter Zielordner. Für diese Speicherart bietet die App ausschließlich die gelisteten Ordner an. |
 | `externalInstall` | Erlaubt die Wiederherstellung auf einer externen APFS- oder HFS+-Platte für tatsächlich portable Pakete. Der interne Ursprung ist immer ein Installationsziel. |
 | `externalFolders` | Optionale Liste erlaubter externer Basisordner. CrateRoost legt darunter `CrateRoost Installed/<id>/<index>/<Komponentenname>` an. |
+| `scopeNote` | Optionaler Hinweis zum Umfang des Pakets in der Detailansicht |
 | `closeApps` | Bundle-IDs der Anwendungen, die vor Auslagerung und Wiederherstellung beendet sein müssen |
 
 Zulässige Ursprünge liegen unter `/Applications`, `~/Applications`, `~/Library/Application Support` und `~/CrateRoost Packages`. Importierte Rezepte enthalten Daten und führen keine Skripte aus. Gemeinsam genutzte Abhängigkeiten müssen separat verwaltet werden. CrateRoost lehnt überlappende Paketordner, fremde Dateieigentümer, eingehängte Dateisysteme innerhalb einer Komponente, Spezialdateien und nach außen reichende Hardlinks ab. Die Portabilität eines selbst definierten Pakets muss sein Autor prüfen. Die App startet ohne Administratorrechte.
@@ -53,6 +69,6 @@ open dist/CrateRoost.app
 
 Der lokale Build verwendet eine Ad-hoc-Signatur. Für einen signierten Build kann `CODE_SIGN_IDENTITY` gesetzt werden. Eine öffentliche Binärdistribution benötigt zusätzlich die passende Developer-ID und einen Notarisierungslauf.
 
-Für den zusätzlichen Hardwaretest `ROOST_TEST_EXTERNAL` und `ROOST_TEST_NAS` auf beschreibbare Verzeichnisse auf den beiden eingebundenen Datenträgern setzen und `swift test` ausführen. Der Test legt eigene, eindeutig benannte Testordner an und räumt sie anschließend auf.
+Für den zusätzlichen Hardwaretest `ROOST_TEST_EXTERNAL` und `ROOST_TEST_NAS` auf beschreibbare Verzeichnisse auf den beiden eingebundenen Datenträgern setzen und `swift test` ausführen. Die Tests verwenden eigene temporäre Ordner. Ist VLC unter `/Applications/VLC.app` installiert, prüft ein zusätzlicher Test eine Kopie des Bundles über das NAS und die externe Platte einschließlich Codesignatur und Versionsaufruf. VLC dafür vor dem Test beenden.
 
 MIT-Lizenz. Siehe [LICENSE](LICENSE).

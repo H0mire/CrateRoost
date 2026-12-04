@@ -15,11 +15,9 @@ import UniformTypeIdentifiers
     do {
       let library = try Library()
       self.library = library
-      let existing = Set(try library.entries().map(\.id))
-      for recipe in Recipe.unity() where !existing.contains(recipe.id) {
-        try library.register(recipe)
-      }
+      let failures = try library.registerDiscovered(Recipe.installed())
       try refresh()
+      if !failures.isEmpty { self.error = failures.joined(separator: "\n") }
     } catch { self.error = error.localizedDescription }
   }
   func refresh() throws {
@@ -144,7 +142,9 @@ struct Content: View {
               Text(path.path).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 .lineLimit(nil)
             }
-            if e.id.hasPrefix("unity-") {
+            if let note = e.recipe.scopeNote {
+              Text(note).foregroundStyle(.secondary)
+            } else if e.id.hasPrefix("unity-") {
               Text(
                 "Editor, Hub-Metadaten und alle Build-Module im Versionsordner. Unity Hub und Projekte werden separat verwaltet."
               ).foregroundStyle(.secondary)
@@ -287,7 +287,7 @@ struct Content: View {
           Label("Keine Pakete", systemImage: "shippingbox")
         } description: {
           Text(
-            "Importiere ein Paketrezept. Installierte Unity-Hub-Versionen werden beim Start erkannt."
+            "Unterstützte Installationen werden beim Start erkannt. Für weitere Pakete kannst du ein Rezept importieren."
           )
         }
       }

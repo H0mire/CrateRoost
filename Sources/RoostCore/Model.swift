@@ -38,6 +38,7 @@ public struct Recipe: Codable, Identifiable, Equatable {
   /// When present, restrict portable installations to these exact external base directories.
   public var externalFolders: [String]?
   public var modules: [String]?
+  public var scopeNote: String?
   public init(
     id: String, title: String, components: [String], archives: [Place], externalInstall: Bool,
     closeApps: [String]

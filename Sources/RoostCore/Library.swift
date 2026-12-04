@@ -80,6 +80,29 @@ public final class Library {
     }
     try save(Entry(recipe: recipe))
   }
+  /// Keep an existing registration, including archived packages and imported recipes.
+  public func registerDiscovered(_ recipes: [Recipe]) throws -> [String] {
+    var current = try entries()
+    var failures: [String] = []
+    for recipe in recipes {
+      if current.contains(where: { entry in
+        entry.id == recipe.id
+          || entry.recipe.originals.contains { path in
+            recipe.originals.contains { overlaps(path, $0) }
+          }
+      }) {
+        continue
+      }
+      do {
+        try register(recipe)
+        current.append(Entry(recipe: recipe))
+      } catch {
+        failures.append(recipe.title + " · " + error.localizedDescription)
+      }
+    }
+    return failures
+  }
+
   private func overlaps(_ a: URL, _ b: URL) -> Bool {
     let a = a.standardizedFileURL.path.lowercased() + "/"
     let b = b.standardizedFileURL.path.lowercased() + "/"
