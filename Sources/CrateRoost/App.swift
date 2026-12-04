@@ -8,6 +8,10 @@ import UniformTypeIdentifiers
   @Published var error: String?
   @Published var running = false
   @Published var status = ""
+  @Published var sizes: [String: PackageUsage] = [:]
+  @Published var measuring = false
+  @Published var totals = InventoryTotals([])
+  private var inventoryTask: Task<Void, Never>?
   var library: Library?
   private var worker: Task<String?, Never>?
   func cancel() { worker?.cancel() }
@@ -23,6 +27,52 @@ import UniformTypeIdentifiers
   func refresh() throws {
     entries = try library?.entries() ?? []
     if selection == nil { selection = entries.first?.id }
+    measureInventory()
+  }
+
+  func measureInventory() {
+    inventoryTask?.cancel()
+    let snapshot = entries.filter { $0.active != nil && !$0.needsRecovery }
+    sizes = [:]
+    measuring = true
+    inventoryTask = Task {
+      let scan = Task.detached(priority: .utility) {
+        var result: [String: PackageUsage] = [:]
+        for entry in snapshot {
+          if Task.isCancelled { break }
+          result[entry.id] = PackageUsage.measure(entry)
+        }
+        return result
+      }
+      let results = await withTaskCancellationHandler(
+        operation: { await scan.value }, onCancel: { scan.cancel() })
+      guard !Task.isCancelled else { return }
+      totals = InventoryTotals(Array(results.values))
+      sizes = results
+      measuring = false
+    }
+  }
+
+  func setSupport(_ path: URL, included: Bool, for id: String) {
+    run { library, _ in try library.setSupport(path, included: included, for: id) }
+  }
+
+  func addDirectory() {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.message =
+      "Paketordner unter Dokumente, Projects, Datasets oder CrateRoost Packages auswählen."
+    guard panel.runModal() == .OK, let url = panel.url, let library else { return }
+    do {
+      let recipe = Recipe(
+        id: "folder-" + UUID().uuidString.lowercased(), title: url.lastPathComponent,
+        components: [url.path], archives: [.externalDisk, .nas, .internalDisk],
+        externalInstall: false, closeApps: [])
+      try library.register(recipe)
+      try refresh()
+      selection = recipe.id
+    } catch { self.error = error.localizedDescription }
   }
   func importRecipe() {
     let panel = NSOpenPanel()
@@ -92,10 +142,39 @@ import UniformTypeIdentifiers
   }
 }
 
+private func formatBytes(_ value: Int64) -> String {
+  ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
+}
+
 private let accent = Color(red: 0.15, green: 0.48, blue: 0.43)
 struct Content: View {
   @ObservedObject var model: Catalog
-  @State private var usage: String?
+  @State private var related: [RelatedDirectory] = []
+  @State private var readingReferences: Set<URL> = []
+  @State private var referenceSizes: [URL: ReferenceSize] = [:]
+  private func measureReference(_ url: URL) {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.directoryURL = url
+    panel.prompt = "Größe messen"
+    panel.message = "Zugriff auf diesen Ordner für die Größenmessung erlauben."
+    guard panel.runModal() == .OK, let chosen = panel.url else { return }
+    guard chosen.standardizedFileURL.path == url.standardizedFileURL.path else {
+      model.error = "Bitte den angezeigten Ordner auswählen."
+      return
+    }
+    readingReferences.insert(url)
+    Task {
+      defer { readingReferences.remove(url) }
+      do {
+        let measurement = try await Task.detached(priority: .utility) {
+          try ReferenceSize.measure(chosen)
+        }.value
+        referenceSizes[url] = measurement
+      } catch { model.error = error.localizedDescription }
+    }
+  }
   @State private var action = 0
   @State private var place: Place = .externalDisk
   @State private var external = false
@@ -112,8 +191,38 @@ struct Content: View {
       }
       .navigationTitle("CrateRoost")
       .safeAreaInset(edge: .bottom) {
-        Button(action: model.importRecipe) { Label("Rezept importieren", systemImage: "plus") }
-          .buttonStyle(.borderless).padding().frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 5) {
+          HStack {
+            Text("Interne Paketgröße").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button(action: model.measureInventory) { Image(systemName: "arrow.clockwise") }
+              .buttonStyle(.borderless).accessibilityLabel("Paketgrößen neu messen")
+              .disabled(model.measuring)
+          }
+          if model.measuring {
+            Text("Größen werden gemessen …").font(.callout)
+          } else {
+            Text(formatBytes(model.totals.measured)).font(.title2.bold()).monospacedDigit()
+            Text(
+              formatBytes(model.totals.eligible) + " aus " + String(model.totals.eligibleCount)
+                + " geprüften Paketen"
+            )
+            .font(.caption)
+            if model.totals.blockedCount > 0 {
+              Text(String(model.totals.blockedCount) + " weitere gesperrt").font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            if model.totals.incompleteCount > 0 {
+              Text(String(model.totals.incompleteCount) + " unvollständig gemessen").font(.caption)
+                .foregroundStyle(.secondary)
+            }
+          }
+          Divider()
+          Menu("Paket hinzufügen") {
+            Button("Ordner als Paket …", action: model.addDirectory)
+            Button("Rezept importieren …", action: model.importRecipe)
+          }.menuStyle(.borderlessButton)
+        }.padding().background(.bar)
       }
       .navigationSplitViewColumnWidth(min: 205, ideal: 235)
       .disabled(model.running || model.library == nil)
@@ -132,17 +241,97 @@ struct Content: View {
               .textSelection(.enabled)
             Divider()
             HStack(alignment: .firstTextBaseline) {
-              Text("Paketinhalt").font(.title3.bold())
+              Text("Paketgröße gesamt").font(.title3.bold())
               Spacer()
-              if let usage, e.active != nil {
-                Text(usage).foregroundStyle(.secondary).monospacedDigit()
+              if let usage = model.sizes[e.id] {
+                Text(formatBytes(usage.bytes)).foregroundStyle(.secondary).monospacedDigit()
+              } else if let archive = e.archive {
+                Text(formatBytes(archive.bytes) + " im Archiv").foregroundStyle(.secondary)
+                  .monospacedDigit()
+              } else if model.measuring {
+                ProgressView().controlSize(.small)
               }
             }
+            if let usage = model.sizes[e.id],
+              let combined = usage.includingReferences(
+                related.filter { !$0.selectable }.map {
+                  ($0.url, referenceSizes[$0.url]?.bytes ?? $0.bytes)
+                })
+            {
+              HStack {
+                Text("Mit verknüpften Beständen")
+                Spacer()
+                Text(formatBytes(combined)).monospacedDigit()
+              }.font(.callout).foregroundStyle(.secondary)
+            }
             ForEach(Array((e.active ?? e.recipe.originals).enumerated()), id: \.offset) { _, path in
+              if let size = model.sizes[e.id]?.parts[path.path], e.recipe.components.count > 1 {
+                Text(formatBytes(size.bytes)).font(.caption).foregroundStyle(.secondary)
+              }
               Text(path.path).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 .lineLimit(nil)
             }
-            if let note = e.recipe.scopeNote {
+            if let issue = model.sizes[e.id]?.issue {
+              Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+            if !model.running, e.active?.map(\.path) == e.recipe.originals.map(\.path),
+              !e.needsRecovery
+            {
+              let selected = e.recipe.selectedSupport ?? []
+              if !related.isEmpty || !selected.isEmpty {
+                DisclosureGroup("Zugehörige Daten") {
+                  VStack(alignment: .leading, spacing: 12) {
+                    ForEach(selected, id: \.self) { path in
+                      Toggle(
+                        path,
+                        isOn: Binding(
+                          get: { true },
+                          set: { _ in
+                            model.setSupport(URL(fileURLWithPath: path), included: false, for: e.id)
+                          }))
+                    }
+                    ForEach(related.filter { !selected.contains($0.url.path) }) { item in
+                      VStack(alignment: .leading) {
+                        if item.selectable {
+                          Toggle(
+                            item.url.lastPathComponent,
+                            isOn: Binding(
+                              get: { false },
+                              set: { _ in
+                                model.setSupport(item.url, included: true, for: e.id)
+                              }))
+                        } else {
+                          Label(item.url.lastPathComponent, systemImage: "link")
+                        }
+                        Text(item.reason).font(.caption)
+                        if let bytes = referenceSizes[item.url]?.bytes ?? item.bytes {
+                          Text(formatBytes(bytes)).monospacedDigit().font(.caption)
+                        }
+                        if !item.selectable {
+                          if let date = referenceSizes[item.url]?.date ?? item.measuredAt {
+                            Text("Gemessen " + date.formatted(date: .abbreviated, time: .shortened))
+                              .font(.caption2)
+                          }
+                          Button(
+                            readingReferences.contains(item.url)
+                              ? "Größe wird gemessen …" : "Größe messen …"
+                          ) {
+                            measureReference(item.url)
+                          }.buttonStyle(.borderless).disabled(readingReferences.contains(item.url))
+                        }
+                        Text(item.url.path).font(.caption).foregroundStyle(.secondary)
+                          .textSelection(.enabled)
+                      }
+                    }
+                  }.padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading)
+                }
+              }
+            }
+            if e.recipe.selectedSupport?.isEmpty == false {
+              Text(
+                "Die ausgewählten Zusatzordner werden gemeinsam am ursprünglichen Pfad wiederhergestellt."
+              ).foregroundStyle(.secondary)
+            } else if let note = e.recipe.scopeNote {
               Text(note).foregroundStyle(.secondary)
             } else if e.id.hasPrefix("unity-") {
               Text(
@@ -190,7 +379,7 @@ struct Content: View {
               }
               if e.active == nil && action == 0 {
                 Text("Installationsort").font(.title3.bold())
-                if e.recipe.externalInstall {
+                if e.recipe.allowsExternalInstall {
                   Picker("Laufwerk", selection: $external) {
                     Text("Ursprünglicher Pfad").tag(false)
                     Text("Externe Festplatte").tag(true)
@@ -198,7 +387,7 @@ struct Content: View {
                 } else {
                   Label("Ursprünglicher Installationspfad", systemImage: "lock")
                 }
-                if external, e.recipe.externalInstall, let paths = e.recipe.externalFolders {
+                if external, e.recipe.allowsExternalInstall, let paths = e.recipe.externalFolders {
                   Menu("Zulässigen Installationsort wählen") {
                     ForEach(paths, id: \.self) { path in
                       Button(path) {
@@ -211,8 +400,8 @@ struct Content: View {
                 } else {
                   Button("Paket wiederherstellen") {
                     let target =
-                      external && e.recipe.externalInstall ? model.folder(.externalDisk) : nil
-                    if external && e.recipe.externalInstall && target == nil { return }
+                      external && e.recipe.allowsExternalInstall ? model.folder(.externalDisk) : nil
+                    if external && e.recipe.allowsExternalInstall && target == nil { return }
                     model.run { try $0.restore(e.id, external: target, progress: $1) }
                   }.buttonStyle(.borderedProminent)
                 }
@@ -226,12 +415,13 @@ struct Content: View {
                     ForEach(paths, id: \.self) { path in
                       Button(path) { confirm = URL(fileURLWithPath: path) }
                     }
-                  }
+                  }.disabled(model.sizes[e.id]?.issue != nil)
                 } else {
                   Button(
                     e.active == nil ? "Zielordner für das Archiv wählen …" : "Paket auslagern …"
                   ) { confirm = model.folder(place) }
                   .buttonStyle(.borderedProminent)
+                  .disabled(model.sizes[e.id]?.issue != nil)
                 }
               }
             }
@@ -239,27 +429,14 @@ struct Content: View {
             maxWidth: .infinity, alignment: .leading)
         }
         .task(id: e.active) {
-          usage = nil
-          guard let paths = e.active else { return }
-          let size = await Task.detached(priority: .utility) { () -> Int64? in
-            let tool = Process()
-            let pipe = Pipe()
-            tool.executableURL = URL(fileURLWithPath: "/usr/bin/du")
-            tool.arguments = ["-skx"] + paths.map(\.path)
-            tool.standardOutput = pipe
-            tool.standardError = FileHandle.nullDevice
-            guard (try? tool.run()) != nil else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            tool.waitUntilExit()
-            guard tool.terminationStatus == 0, let text = String(data: data, encoding: .utf8) else {
-              return nil
-            }
-            return text.split(separator: "\n").compactMap {
-              $0.split(separator: "\t").first.flatMap { Int64($0) }
-            }.reduce(0, +) * 1024
+          related = []
+          guard e.active != nil, !e.needsRecovery else { return }
+          let reserved = model.entries.filter { $0.id != e.id }.flatMap { $0.recipe.originals }
+          let data = await Task.detached(priority: .utility) {
+            e.recipe.relatedData(reserved: reserved)
           }.value
-          guard !Task.isCancelled, let size else { return }
-          usage = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+          guard !Task.isCancelled else { return }
+          related = data
         }
         .onChange(of: e.id, initial: true) { _, _ in
           place = e.recipe.archives.first ?? .externalDisk

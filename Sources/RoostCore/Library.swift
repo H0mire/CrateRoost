@@ -53,7 +53,7 @@ public final class Library {
       $0.recipe.title < $1.recipe.title
     }
   }
-  private func save(_ entry: Entry) throws {
+  func save(_ entry: Entry) throws {
     let data = try JSONEncoder().encode(entry)
     let file = root.appendingPathComponent(entry.id + ".json")
     try data.write(to: file, options: .atomic)
@@ -108,7 +108,7 @@ public final class Library {
     let b = b.standardizedFileURL.path.lowercased() + "/"
     return a.hasPrefix(b) || b.hasPrefix(a)
   }
-  private func load(_ id: String) throws -> Entry {
+  func load(_ id: String) throws -> Entry {
     guard let entry = try entries().first(where: { $0.id == id }) else {
       throw RoostError("Unbekanntes Paket.")
     }
@@ -166,7 +166,18 @@ public final class Library {
     {
       throw RoostError("Bitte einen Ordner außerhalb des bisherigen Archivs wählen.")
     }
-    if !sources.isEmpty { try closedApps(entry) }
+    if !sources.isEmpty {
+      try closedApps(entry)
+      if let selected = entry.recipe.selectedSupport, !selected.isEmpty {
+        let reserved = try entries().filter { $0.id != id }.flatMap { $0.recipe.originals }
+        let available = Set(
+          entry.recipe.relatedData(reserved: reserved).filter(\.selectable).map { $0.url.path })
+        guard Set(selected).isSubset(of: available) else {
+          throw RoostError(
+            "Die Zuordnung eines Zusatzordners hat sich geändert. Bitte die Auswahl prüfen.")
+        }
+      }
+    }
     let destination = directory.appendingPathComponent(
       entry.id + "-" + UUID().uuidString + ".roost")
     entry.packing = destination
@@ -200,6 +211,11 @@ public final class Library {
       for (i, source) in sources.enumerated() {
         progress("Bestand prüfen", 0)
         let before = try generation(source)
+        if entry.recipe.selectedSupport?.contains(source.path) == true
+          && DirectoryUsage.measure(source).containsCache
+        {
+          throw RoostError("Zusatzordner enthält einen Cache. Bitte aus dem Paket abwählen.")
+        }
         parts.append(try pack(source, into: destination, index: i, progress: progress))
         guard try generation(source) == before else {
           throw RoostError("Paket wurde während des Lesens verändert.")
@@ -331,7 +347,7 @@ public final class Library {
       {
         throw RoostError("Installationsordner ist nicht zugelassen.")
       }
-      guard entry.recipe.externalInstall, try Place.detect(external) == .externalDisk else {
+      guard entry.recipe.allowsExternalInstall, try Place.detect(external) == .externalDisk else {
         throw RoostError("Externe Installation ist für dieses Paket unzulässig.")
       }
       var volume = statfs()

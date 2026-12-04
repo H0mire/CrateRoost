@@ -29,7 +29,7 @@ public enum Place: String, Codable, Hashable, CaseIterable {
 public struct Recipe: Codable, Identifiable, Equatable {
   public let id: String
   public let title: String
-  public let components: [String]
+  public internal(set) var components: [String]
   public let archives: [Place]
   public let externalInstall: Bool
   public let closeApps: [String]
@@ -39,6 +39,8 @@ public struct Recipe: Codable, Identifiable, Equatable {
   public var externalFolders: [String]?
   public var modules: [String]?
   public var scopeNote: String?
+  public internal(set) var selectedSupport: [String]?
+  public var allowsExternalInstall: Bool { externalInstall && (selectedSupport ?? []).isEmpty }
   public init(
     id: String, title: String, components: [String], archives: [Place], externalInstall: Bool,
     closeApps: [String]
@@ -58,7 +60,8 @@ public struct Recipe: Codable, Identifiable, Equatable {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     let allowed = [
       "/Applications/", home + "/Applications/", home + "/CrateRoost Packages/",
-      home + "/Library/Application Support/",
+      home + "/Library/Application Support/", home + "/Documents/", home + "/Projects/",
+      home + "/Datasets/",
     ]
     guard id.range(of: #"^[a-z0-9][a-z0-9.-]{0,95}$"#, options: .regularExpression) != nil,
       !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -67,8 +70,17 @@ public struct Recipe: Codable, Identifiable, Equatable {
       throw RoostError("Ungültiges Paketrezept.")
     }
     let paths = originals.map(\.path)
+    if let selectedSupport {
+      guard Set(selectedSupport).count == selectedSupport.count,
+        selectedSupport.allSatisfy({ paths.dropFirst().contains($0) })
+      else {
+        throw RoostError("Ungültige optionale Paketbestandteile.")
+      }
+    }
     for (index, path) in paths.enumerated() {
-      guard allowed.contains(where: { path.hasPrefix($0) && path.count > $0.count }),
+      guard
+        allowed.contains(where: { path.hasPrefix($0) && path.count > $0.count })
+          || DataCatalog.permits(originals[index], home: URL(fileURLWithPath: home)),
         !path.lowercased().contains("/application support/crateroost"),
         !path.lowercased().contains("/crateroost.app"),
         path == originals[index].standardizedFileURL.path,
@@ -143,7 +155,7 @@ public struct Archive: Codable, Equatable {
 }
 public struct Entry: Identifiable, Codable {
   public var id: String { recipe.id }
-  public let recipe: Recipe
+  public internal(set) var recipe: Recipe
   public var active: [URL]?
   public var archive: Archive?
   var retirement: UUID?

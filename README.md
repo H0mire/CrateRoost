@@ -1,21 +1,19 @@
 # CrateRoost
 
-CrateRoost ist eine native macOS-App zum Auslagern zusammengehöriger Programme und Abhängigkeiten. Ein Rezept benennt die verwalteten Ordner und die erlaubten Archiv- und Installationsorte. CrateRoost zeigt diese Vorgaben in SwiftUI an und prüft sie vor jedem Transfer erneut.
+CrateRoost verwaltet zusammengehörige Ordner als Pakete auf macOS. Dazu gehören Programme, SDKs, virtuelle Datenträger, Modelle, Laufzeitumgebungen und eigene Datenbestände. Jedes Rezept legt Archivziele und zulässige Installationspfade fest.
 
-## Mitgelieferte Pakete
+## Bibliothek und Größen
 
-Beim Start erkennt CrateRoost installierte Unity-Hub-Versionen und die folgenden Anwendungen in `/Applications`. Für die sechs App-Rezepte prüft es Bundle-ID und ausführbare Datei. Bereits registrierte und ausgelagerte Pakete behalten ihre Zuordnung.
+Die Seitenleiste zeigt die Gesamtgröße der vollständig gemessenen internen Pakete und den Anteil, der die Strukturprüfung bestanden hat. Die Prüfung läuft im Hintergrund und lässt sich mit dem Pfeil neben der Summe wiederholen. Die Detailansicht zeigt die Paketgröße und bei mehreren Komponenten den jeweiligen Anteil. Hardlinks auf dieselbe Datei zählen in der Summe einmal, auch über Paketgrenzen hinweg. Sparse-Dateien gehen mit belegten Blöcken ein. APFS-Klone und Snapshots können sich Blöcke teilen, daher kann der nach einem Transfer tatsächlich frei werdende Platz abweichen.
 
-| Paket | Umfang | Installationsziel beim Zurückholen |
-| --- | --- | --- |
-| Android Studio | IDE mit eingebetteter Java-Laufzeit und mitgelieferten Plugins. Separate SDKs, Emulatoren und Projekte bleiben lokal. | Originalpfad |
-| 3D Slicer | Programm und im Bundle installierte Module und Erweiterungen | Originalpfad |
-| GIMP | Editor mit mitgelieferten Bibliotheken und Werkzeugen | Originalpfad |
-| OBS Studio | Programm mit eingebetteten Plug-ins und Frameworks. Profile, Szenensammlungen und Aufnahmen außerhalb der App bleiben lokal. | Originalpfad |
-| VLC | Player einschließlich Codecs und Plug-ins | Originalpfad oder externe APFS-/HFS+-Platte |
-| IINA | Player einschließlich eingebetteter Wiedergabebibliotheken | Originalpfad |
+Pakete mit externen Hardlinks, unlesbaren Verzeichnissen, fremden Eigentümern oder Spezialdateien erhalten einen Hinweis. Vollständig messbare, gesperrte Pakete zählen ausschließlich zur Gesamtgröße. Ob ein Programm oder eine Datei gerade geöffnet ist, prüft CrateRoost beim Verschieben. Externe Installationen, Archive, bloße Verweise und optionale Funde zählen nicht zur internen Summe.
 
-Die sechs Rezepte verwalten jeweils das vollständige App-Bundle. Einstellungen, Arbeitsdateien und Caches außerhalb dieser Bundles bleiben an ihrem Speicherort.
+## Erkennung
+
+- **Anwendungen.** Bei bekannten Programmen prüft CrateRoost Installationspfad, Bundle-ID und ausführbare Datei. Dazu gehören Android Studio, DAZ Studio, GIMP, OBS Studio und VLC. Die vollständige Liste steht im [App-Katalog](Sources/RoostCore/AppCatalog.swift).
+- **Eigenständige Datenpakete.** Die Erkennung verwendet bekannte Speicherorte und Merkmale auf der Platte, etwa die Konfiguration und Registry einer CrossOver-Bottle, das Manifest einer Rust-Toolchain oder die Installationsbelege von Homebrew. Gemeinsame Laufzeiten können unabhängig von ihren Nutzern erfasst werden. Die [Erkennungsregeln](Sources/RoostCore/DataCatalog.swift) beschreiben die unterstützten Formate.
+- **Optionale Zusatzdaten.** Unter **Zugehörige Daten** erscheinen Größe, Pfad und Zuordnungsgrund. OBS-Profile und Szenensammlungen werden anhand ihres spezifischen Ordners erkannt. Allgemeine Vorschläge in Application Support beruhen auf Bundle-ID oder Programmnamen. Die Auswahl erfolgt einzeln und wird vor dem Verschieben erneut geprüft. Bei weiteren bekannten Kopien der App, überlappenden Paketen oder erkannten Cache-Verzeichnissen wird der Ordner nicht angeboten. Mit aktivierten Zusatzdaten erfolgt die Wiederherstellung am Originalpfad.
+- **Gemeinsame und externe Daten.** Das Android-SDK am Standardpfad und in DAZ Studio konfigurierte Inhaltsbibliotheken erscheinen mit Datenträger als Verweise. **Größe messen** ermittelt ihren Umfang nach Ordnerauswahl. Der letzte Messwert bleibt mit Zeitstempel sichtbar. **Mit verknüpften Beständen** zeigt den Umfang des einzelnen Pakets einschließlich seiner gemessenen Verweise über Laufwerke hinweg. Interne SDKs können ein eigenes Paket bilden. Globale Cache-Verzeichnisse werden nicht als Pakete gesammelt.
 
 ## Unity auslagern
 
@@ -34,7 +32,7 @@ Der Zielort braucht Platz für das vollständige Archiv beziehungsweise die Inst
 
 ## Eigene Pakete
 
-Ein [Unity-Rezept](Recipes/unity-example.json) zeigt das Dateiformat. Weitere Pakete lassen sich über **Rezept importieren** hinzufügen.
+**Paket hinzufügen → Ordner als Paket** erfasst einen zusammengehörigen Ordner am ursprünglichen Pfad. Für mehrere Komponenten und eigene Zielvorgaben dient **Rezept importieren**. Ein [Unity-Rezept](Recipes/unity-example.json) zeigt das Dateiformat.
 
 | Feld | Bedeutung |
 | --- | --- |
@@ -47,7 +45,7 @@ Ein [Unity-Rezept](Recipes/unity-example.json) zeigt das Dateiformat. Weitere Pa
 | `scopeNote` | Optionaler Hinweis zum Umfang des Pakets in der Detailansicht |
 | `closeApps` | Bundle-IDs der Anwendungen, die vor Auslagerung und Wiederherstellung beendet sein müssen |
 
-Zulässige Ursprünge liegen unter `/Applications`, `~/Applications`, `~/Library/Application Support` und `~/CrateRoost Packages`. Importierte Rezepte enthalten Daten und führen keine Skripte aus. Gemeinsam genutzte Abhängigkeiten müssen separat verwaltet werden. CrateRoost lehnt überlappende Paketordner, fremde Dateieigentümer, eingehängte Dateisysteme innerhalb einer Komponente, Spezialdateien und nach außen reichende Hardlinks ab. Die Portabilität eines selbst definierten Pakets muss sein Autor prüfen. Die App startet ohne Administratorrechte.
+Zulässige Ursprünge liegen unter `/Applications`, `~/Applications`, `~/Library/Application Support` sowie in Unterordnern von `~/CrateRoost Packages`, `~/Documents`, `~/Projects` und `~/Datasets`. Weitere Ursprünge sind auf die Pfade der Datenpaketregeln beschränkt. Importierte Rezepte enthalten Daten und führen keine Skripte aus. Gemeinsam genutzte Abhängigkeiten müssen separat verwaltet werden. CrateRoost lehnt überlappende Paketordner, fremde Dateieigentümer, eingehängte Dateisysteme innerhalb einer Komponente, Spezialdateien und nach außen reichende Hardlinks ab. Die Portabilität eines selbst definierten Pakets muss sein Autor prüfen. Die App startet ohne Administratorrechte.
 
 ## Unterbrechungen und Wiederherstellung
 
