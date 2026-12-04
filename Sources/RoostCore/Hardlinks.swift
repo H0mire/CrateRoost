@@ -19,7 +19,7 @@ struct HardlinkSet: Codable {
 
   func directory(_ index: Int) throws -> URL {
     guard sources.indices.contains(index), let component = components[index] else {
-      throw RoostError("Ungültiger Hardlink-Beleg.")
+      throw RoostError("Invalid hard link record.")
     }
     let parent = sources[index].deletingLastPathComponent()
     try ensureDirectory(parent)
@@ -27,7 +27,7 @@ struct HardlinkSet: Codable {
       try parent.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
         == component.volume
     else {
-      throw RoostError("Das ursprüngliche Volume der gemeinsam genutzten Dateien fehlt.")
+      throw RoostError("Connect the original drive containing the shared files.")
     }
     return parent.appendingPathComponent(".crateroost-links-" + id.uuidString + "-" + String(index))
   }
@@ -36,14 +36,14 @@ struct HardlinkSet: Codable {
     try ensureDirectory(url)
     var s = stat()
     guard lstat(url.path, &s) == 0, s.st_uid == geteuid(), s.st_mode & 0o077 == 0 else {
-      throw RoostError("Hardlink-Verzeichnis hat unerwartete Zugriffsrechte: " + url.path)
+      throw RoostError("Unexpected permissions on the hard link directory: " + url.path)
     }
   }
 
   private func member(_ relative: String, in root: URL) throws -> URL {
     let names = relative.components(separatedBy: "/")
     guard names.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\0") }) else {
-      throw RoostError("Ungültiger relativer Hardlink-Pfad.")
+      throw RoostError("Invalid relative path for a hard link.")
     }
     let target = root.appendingPathComponent(relative)
     try ensureDirectory(target.deletingLastPathComponent())
@@ -56,7 +56,7 @@ struct HardlinkSet: Codable {
       s.st_uid == geteuid(), s.st_dev == device, s.st_ino == inode
     else {
       throw RoostError(
-        "Die ursprüngliche gemeinsam genutzte Datei fehlt oder wurde ersetzt: " + url.path)
+        "The original shared file is missing or has been replaced: " + url.path)
     }
   }
 
@@ -70,17 +70,17 @@ struct HardlinkSet: Codable {
     for (index, component) in components {
       let dir = try directory(index)
       guard mkdir(dir.path, 0o700) == 0 else {
-        throw RoostError("Hardlink-Verzeichnis konnte nicht angelegt werden: " + dir.path)
+        throw RoostError("Could not create the hard link directory: " + dir.path)
       }
       let dev = try device(dir)
       for file in component.files {
         try Task.checkCancellation()
-        guard let first = file.members.first else { throw RoostError("Leere Hardlink-Gruppe.") }
+        guard let first = file.members.first else { throw RoostError("Empty hard link group.") }
         let source = try member(first, in: sources[index])
         let pin = dir.appendingPathComponent(String(file.inode))
         try check(source, inode: file.inode, device: dev)
         guard link(source.path, pin.path) == 0 else {
-          throw RoostError("Hardlink konnte nicht gesichert werden: " + source.path)
+          throw RoostError("Could not preserve the hard link: " + source.path)
         }
         try check(pin, inode: file.inode, device: dev)
       }
@@ -112,7 +112,7 @@ struct HardlinkSet: Codable {
         var s = stat()
         guard lstat(target.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_dev == dev else {
           throw RoostError(
-            "Hardlink-Ziel im entpackten Paket fehlt oder liegt auf einem anderen Volume.")
+            "The hard link target is missing from the extracted package or is on another volume.")
         }
         let parent = target.deletingLastPathComponent()
         var parentInfo = stat()
@@ -123,7 +123,7 @@ struct HardlinkSet: Codable {
         }
         // An error discards this stage. Never write into a published file or the live inode.
         guard unlink(target.path) == 0, link(pin.path, target.path) == 0 else {
-          throw RoostError("Hardlink konnte nicht wiederhergestellt werden: " + relative)
+          throw RoostError("Could not restore the hard link: " + relative)
         }
         if mode & 0o300 != 0o300, chmod(parent.path, mode) != 0 { throw RoostError(parent.path) }
         let times = [parentInfo.st_atimespec, parentInfo.st_mtimespec]
@@ -135,7 +135,7 @@ struct HardlinkSet: Codable {
 
   func verifyMembers(in roots: [URL]) throws {
     for (index, component) in components {
-      guard roots.indices.contains(index) else { throw RoostError("Unvollständige Installation.") }
+      guard roots.indices.contains(index) else { throw RoostError("Incomplete installation.") }
       let dev = try device(directory(index).deletingLastPathComponent())
       for file in component.files {
         for relative in file.members {
@@ -157,11 +157,11 @@ struct HardlinkSet: Codable {
         if !exists(pin) { continue }
         try check(pin, inode: file.inode, device: dev)
         guard unlink(pin.path) == 0 else {
-          throw RoostError("Hardlink konnte nicht freigegeben werden: " + pin.path)
+          throw RoostError("Could not release the hard link: " + pin.path)
         }
       }
       guard rmdir(dir.path) == 0 else {
-        throw RoostError("Hardlink-Verzeichnis konnte nicht entfernt werden: " + dir.path)
+        throw RoostError("Could not remove the hard link directory: " + dir.path)
       }
     }
   }

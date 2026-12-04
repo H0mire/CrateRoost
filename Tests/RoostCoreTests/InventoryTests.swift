@@ -108,7 +108,7 @@ final class InventoryTests: XCTestCase {
     try fm.createDirectory(
       at: path.deletingLastPathComponent().appendingPathComponent("empty"),
       withIntermediateDirectories: false)
-    let recipes = DataCatalog.installed(home: root).filter { $0.title.hasPrefix("Rust-Toolchain") }
+    let recipes = DataCatalog.installed(home: root).filter { $0.title.hasPrefix("Rust toolchain") }
     let item = try XCTUnwrap(recipes.first)
     XCTAssertEqual(recipes.count, 1)
     XCTAssertEqual(item.components, ["~/.rustup/toolchains/example"])

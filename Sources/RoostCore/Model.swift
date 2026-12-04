@@ -9,8 +9,8 @@ public enum Place: String, Codable, Hashable, CaseIterable {
   case internalDisk, externalDisk, nas
   public var title: String {
     switch self {
-    case .internalDisk: return "Interne Festplatte"
-    case .externalDisk: return "Externe Festplatte"
+    case .internalDisk: return "Internal drive"
+    case .externalDisk: return "External drive"
     case .nas: return "NAS"
     }
   }
@@ -18,17 +18,17 @@ public enum Place: String, Codable, Hashable, CaseIterable {
   public static func detect(_ directory: URL) throws -> Self {
     let keys: Set<URLResourceKey> = [.volumeIsLocalKey, .volumeIsInternalKey, .volumeIsReadOnlyKey]
     let info = try directory.resourceValues(forKeys: keys)
-    guard info.volumeIsLocal != nil else { throw RoostError("Volume ist nicht verfügbar.") }
+    guard info.volumeIsLocal != nil else { throw RoostError("The volume is unavailable.") }
     if info.volumeIsLocal == false { return .nas }
     if info.volumeIsInternal == true { return .internalDisk }
-    guard info.volumeIsInternal == false else { throw RoostError("Datenträgertyp unbekannt.") }
+    guard info.volumeIsInternal == false else { throw RoostError("Unknown drive type.") }
     return .externalDisk
   }
 }
 
 public struct Recipe: Codable, Identifiable, Equatable {
   public let id: String
-  public let title: String
+  public internal(set) var title: String
   public internal(set) var components: [String]
   public let archives: [Place]
   public let externalInstall: Bool
@@ -67,14 +67,14 @@ public struct Recipe: Codable, Identifiable, Equatable {
       !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       (1...64).contains(components.count), !archives.isEmpty, Set(archives).count == archives.count
     else {
-      throw RoostError("Ungültiges Paketrezept.")
+      throw RoostError("Invalid package recipe.")
     }
     let paths = originals.map(\.path)
     if let selectedSupport {
       guard Set(selectedSupport).count == selectedSupport.count,
         selectedSupport.allSatisfy({ paths.dropFirst().contains($0) })
       else {
-        throw RoostError("Ungültige optionale Paketbestandteile.")
+        throw RoostError("Invalid optional package components.")
       }
     }
     for (index, path) in paths.enumerated() {
@@ -90,12 +90,12 @@ public struct Recipe: Codable, Identifiable, Equatable {
               || path.lowercased().hasPrefix($0.element.lowercased() + "/"))
         })
       else {
-        throw RoostError("Unzulässiger oder überlappender Paketpfad: \(path)")
+        throw RoostError("Disallowed or overlapping package path: \(path)")
       }
     }
     for (key, locations) in archiveFolders ?? [:] {
       guard archives.contains(where: { $0.rawValue == key }), !locations.isEmpty else {
-        throw RoostError("Ungültige Archivpfade.")
+        throw RoostError("Invalid archive paths.")
       }
     }
     let folders = (archiveFolders ?? [:]).values.flatMap { $0 } + (externalFolders ?? [])
@@ -105,12 +105,12 @@ public struct Recipe: Codable, Identifiable, Equatable {
       }),
       externalFolders == nil || (externalInstall && externalFolders?.isEmpty == false)
     else {
-      throw RoostError("Zielvorgaben benötigen absolute, eindeutige Ordnerpfade.")
+      throw RoostError("Destination folders must have unambiguous absolute paths.")
     }
     // A Unity installation has a version-bound Hub path and module layout.
     if paths.contains(where: { $0.hasPrefix("/Applications/Unity/Hub/Editor/") }) && externalInstall
     {
-      throw RoostError("Unity-Hub-Versionen benötigen ihren ursprünglichen Installationspfad.")
+      throw RoostError("Unity Hub editors must use their original install paths.")
     }
   }
 

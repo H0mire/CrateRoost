@@ -7,20 +7,20 @@ struct ArchiveSettings: View {
 
   var body: some View {
     Form {
-      Section("NAS-Archivordner") {
+      Section("NAS archive folder") {
         Text(
           nasFolder.flatMap(NASArchiveFolder.displayPath)
-            ?? (nasFolder == nil ? "Bei jedem Transfer auswählen" : "Ordner bitte erneut auswählen")
+            ?? (nasFolder == nil ? "Ask for a folder each time" : "Select the folder again")
         )
         .textSelection(.enabled)
         HStack {
-          Button(nasFolder == nil ? "Ordner auswählen …" : "Ordner ändern …") {
+          Button(nasFolder == nil ? "Choose Folder…" : "Change Folder…") {
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
             panel.canCreateDirectories = true
-            panel.prompt = "Als Archivziel verwenden"
-            panel.message = "Wähle einen Ordner auf einer eingebundenen NAS-Freigabe."
+            panel.prompt = "Use as Archive Destination"
+            panel.message = "Select a folder on a mounted NAS share."
             if let path = nasFolder.flatMap(NASArchiveFolder.displayPath) {
               panel.directoryURL = URL(fileURLWithPath: path, isDirectory: true)
             }
@@ -30,19 +30,19 @@ struct ArchiveSettings: View {
             }
           }
           if nasFolder != nil {
-            Button("Auswahl aufheben") { nasFolder = nil }
+            Button("Clear Selection") { nasFolder = nil }
           }
         }
-        Text("Neue Archive verwenden diesen Ordner, wenn das Paketrezept ihn zulässt.")
+        Text("New archives use this folder when the package recipe allows it.")
           .font(.callout).foregroundStyle(.secondary)
       }
     }
     .formStyle(.grouped).frame(width: 470).fixedSize(horizontal: false, vertical: true)
     .alert(
-      "NAS-Archivordner",
+      "NAS archive folder",
       isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })
     ) {
-      Button("Schließen") { error = nil }
+      Button("Close") { error = nil }
     } message: {
       Text(error ?? "")
     }

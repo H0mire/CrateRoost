@@ -62,7 +62,7 @@ import UniformTypeIdentifiers
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
     panel.message =
-      "Paketordner unter Dokumente, Projects, Datasets oder CrateRoost Packages auswählen."
+      "Select a package folder in Documents, Projects, Datasets, or CrateRoost Packages."
     guard panel.runModal() == .OK, let url = panel.url, let library else { return }
     do {
       let recipe = Recipe(
@@ -89,12 +89,12 @@ import UniformTypeIdentifiers
     let panel = NSOpenPanel()
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
-    panel.prompt = "Ziel auswählen"
+    panel.prompt = "Choose Destination"
     panel.message = place.title
     guard panel.runModal() == .OK, let url = panel.url else { return nil }
     do {
       guard try Place.detect(url) == place else {
-        throw RoostError("Bitte einen Ordner auf dem ausgewählten Datenträgertyp wählen.")
+        throw RoostError("Choose a folder on the selected type of drive.")
       }
       return url
     } catch {
@@ -135,8 +135,11 @@ import UniformTypeIdentifiers
   }
 }
 
+let interfaceLocale = Locale(identifier: "en")
+let dateStyle = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: interfaceLocale)
+
 func formatBytes(_ value: Int64) -> String {
-  ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
+  value.formatted(.byteCount(style: .file).locale(interfaceLocale))
 }
 
 private let accent = Color(red: 0.15, green: 0.48, blue: 0.43)
@@ -151,11 +154,11 @@ struct Content: View {
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
     panel.directoryURL = url
-    panel.prompt = "Größe messen"
-    panel.message = "Zugriff auf diesen Ordner für die Größenmessung erlauben."
+    panel.prompt = "Measure Size"
+    panel.message = "Allow access to this folder to measure its size."
     guard panel.runModal() == .OK, let chosen = panel.url else { return }
     guard chosen.standardizedFileURL.path == url.standardizedFileURL.path else {
-      model.error = "Bitte den angezeigten Ordner auswählen."
+      model.error = "Select the folder shown."
       return
     }
     readingReferences.insert(url)
@@ -180,36 +183,36 @@ struct Content: View {
         .safeAreaInset(edge: .bottom) {
           VStack(alignment: .leading, spacing: 5) {
             HStack {
-              Text("Interne Paketgröße").font(.caption).foregroundStyle(.secondary)
+              Text("Internal package size").font(.caption).foregroundStyle(.secondary)
               Spacer()
               Button(action: model.measureInventory) { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.borderless).accessibilityLabel("Paketgrößen neu messen")
+                .buttonStyle(.borderless).accessibilityLabel("Measure package sizes again")
                 .disabled(model.measuring)
             }
             if model.measuring {
-              Text("Größen werden gemessen …").font(.callout)
+              Text("Measuring package sizes…").font(.callout)
             } else {
               Text(formatBytes(model.totals.measured)).font(.title2.bold()).monospacedDigit()
               Text(
-                formatBytes(model.totals.eligible) + " aus " + String(model.totals.eligibleCount)
-                  + " geprüften Paketen"
+                formatBytes(model.totals.eligible) + " across " + String(model.totals.eligibleCount)
+                  + (model.totals.eligibleCount == 1 ? " checked package" : " checked packages")
               )
               .font(.caption)
               if model.totals.blockedCount > 0 {
-                Text(String(model.totals.blockedCount) + " weitere gesperrt").font(.caption)
+                Text(String(model.totals.blockedCount) + " more blocked").font(.caption)
                   .foregroundStyle(.secondary)
               }
               if model.totals.incompleteCount > 0 {
-                Text(String(model.totals.incompleteCount) + " unvollständig gemessen").font(
+                Text(String(model.totals.incompleteCount) + " partially measured").font(
                   .caption
                 )
                 .foregroundStyle(.secondary)
               }
             }
             Divider()
-            Menu("Paket hinzufügen") {
-              Button("Ordner als Paket …", action: model.addDirectory)
-              Button("Rezept importieren …", action: model.importRecipe)
+            Menu("Add Package") {
+              Button("Add Folder as Package…", action: model.addDirectory)
+              Button("Import Recipe…", action: model.importRecipe)
             }.menuStyle(.borderlessButton)
           }.padding().background(.bar)
         }
@@ -221,7 +224,7 @@ struct Content: View {
           VStack(alignment: .leading, spacing: 22) {
             Label(
               e.needsRecovery
-                ? "Unterbrochener Transfer" : e.active == nil ? "Archiviert" : "Installiert",
+                ? "Interrupted transfer" : e.active == nil ? "Archived" : "Installed",
               systemImage: e.needsRecovery
                 ? "arrow.clockwise" : e.active == nil ? "archivebox.fill" : "internaldrive.fill"
             )
@@ -230,12 +233,12 @@ struct Content: View {
               .textSelection(.enabled)
             Divider()
             HStack(alignment: .firstTextBaseline) {
-              Text("Paketgröße gesamt").font(.title3.bold())
+              Text("Total package size").font(.title3.bold())
               Spacer()
               if let usage = model.sizes[e.id] {
                 Text(formatBytes(usage.bytes)).foregroundStyle(.secondary).monospacedDigit()
               } else if let archive = e.archive {
-                Text(formatBytes(archive.bytes) + " im Archiv").foregroundStyle(.secondary)
+                Text(formatBytes(archive.bytes) + " in archive").foregroundStyle(.secondary)
                   .monospacedDigit()
               } else if model.measuring {
                 ProgressView().controlSize(.small)
@@ -248,7 +251,7 @@ struct Content: View {
                 })
             {
               HStack {
-                Text("Mit verknüpften Beständen")
+                Text("Including linked data")
                 Spacer()
                 Text(formatBytes(combined)).monospacedDigit()
               }.font(.callout).foregroundStyle(.secondary)
@@ -265,8 +268,8 @@ struct Content: View {
             }
             if let shared = model.sizes[e.id]?.sharedFileBytes, shared > 0 {
               Label(
-                "Gemeinsam verknüpfte Dateien belegen weiterhin " + formatBytes(shared)
-                  + " auf dem Quellvolume.", systemImage: "link"
+                "Shared files will still occupy " + formatBytes(shared)
+                  + " on the source drive.", systemImage: "link"
               )
               .font(.callout).foregroundStyle(.secondary)
             }
@@ -278,7 +281,7 @@ struct Content: View {
             {
               let selected = e.recipe.selectedSupport ?? []
               if !related.isEmpty || !selected.isEmpty {
-                DisclosureGroup("Zugehörige Daten") {
+                DisclosureGroup("Related data") {
                   VStack(alignment: .leading, spacing: 12) {
                     ForEach(selected, id: \.self) { path in
                       Toggle(
@@ -308,12 +311,12 @@ struct Content: View {
                         }
                         if !item.selectable {
                           if let date = referenceSizes[item.url]?.date ?? item.measuredAt {
-                            Text("Gemessen " + date.formatted(date: .abbreviated, time: .shortened))
+                            Text("Measured " + date.formatted(dateStyle))
                               .font(.caption2)
                           }
                           Button(
                             readingReferences.contains(item.url)
-                              ? "Größe wird gemessen …" : "Größe messen …"
+                              ? "Measuring size…" : "Measure Size…"
                           ) {
                             measureReference(item.url)
                           }.buttonStyle(.borderless).disabled(readingReferences.contains(item.url))
@@ -328,17 +331,17 @@ struct Content: View {
             }
             if e.recipe.selectedSupport?.isEmpty == false {
               Text(
-                "Die ausgewählten Zusatzordner werden gemeinsam am ursprünglichen Pfad wiederhergestellt."
+                "The selected folders will be restored together at their original paths."
               ).foregroundStyle(.secondary)
             } else if let note = e.recipe.scopeNote {
               Text(note).foregroundStyle(.secondary)
             } else if e.id.hasPrefix("unity-") {
               Text(
-                "Editor, Hub-Metadaten und alle Build-Module im Versionsordner. Unity Hub und Projekte werden separat verwaltet."
+                "Includes the editor, Hub metadata, and all build modules in this version folder. Unity Hub and projects are managed separately."
               ).foregroundStyle(.secondary)
             }
             if let modules = e.recipe.modules, !modules.isEmpty {
-              DisclosureGroup("Build-Module (" + String(modules.count) + ")") {
+              DisclosureGroup("Build modules (" + String(modules.count) + ")") {
                 VStack(alignment: .leading, spacing: 5) {
                   ForEach(modules, id: \.self) { Text($0) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading)
@@ -347,7 +350,7 @@ struct Content: View {
             if let a = e.archive {
               VStack(alignment: .leading, spacing: 5) {
                 Label(
-                  "Archiv · "
+                  "Archive · "
                     + ByteCountFormatter.string(fromByteCount: a.bytes, countStyle: .file),
                   systemImage: "archivebox")
                 Text(a.folder.path).font(.caption).foregroundStyle(.secondary).textSelection(
@@ -356,38 +359,39 @@ struct Content: View {
             }
             Divider()
             if model.running {
-              Button("Abbrechen") { model.cancel() }.buttonStyle(.borderless)
+              Button("Cancel") { model.cancel() }.buttonStyle(.borderless)
               TransferStatus(meter: model.transfer)
             } else if e.needsRecovery {
-              Button("Transfer fortsetzen") { model.run { try $0.resume(e.id, reporting: $1) } }
+              Button("Resume Transfer") { model.run { try $0.resume(e.id, reporting: $1) } }
                 .buttonStyle(.borderedProminent)
               if e.canCancelRetirement {
-                Button("Installation behalten") {
+                Button("Keep Installation") {
                   model.run { library, _ in try library.cancelRetirement(e.id) }
                 }
               }
             } else {
               if e.active == nil {
-                Picker("Vorgang", selection: $action) {
-                  Text("Zurückholen").tag(0)
-                  Text("Archiv verlegen").tag(1)
+                Picker("Action", selection: $action) {
+                  Text("Restore").tag(0)
+                  Text("Move Archive").tag(1)
                 }.pickerStyle(.segmented)
               }
               if e.active == nil && action == 0 {
-                Text("Installationsort").font(.title3.bold())
+                Text("Install location").font(.title3.bold())
                 if e.allowsExternalInstall {
-                  Picker("Laufwerk", selection: $external) {
-                    Text("Ursprünglicher Pfad").tag(false)
-                    Text("Externe Festplatte").tag(true)
+                  Picker("Drive", selection: $external) {
+                    Text("Original location").tag(false)
+                    Text("External drive").tag(true)
                   }
                 } else {
                   Label(
                     e.linkedInstallPaths == nil
-                      ? "Ursprünglicher Installationspfad"
-                      : "Bisheriger Installationspfad auf dem Hardlink-Volume", systemImage: "lock")
+                      ? "Original install location"
+                      : "Previous install location on the drive containing the hard links",
+                    systemImage: "lock")
                 }
                 if external, e.allowsExternalInstall, let paths = e.recipe.externalFolders {
-                  Menu("Zulässigen Installationsort wählen") {
+                  Menu("Choose an Allowed Install Location") {
                     ForEach(paths, id: \.self) { path in
                       Button(path) {
                         model.run {
@@ -397,7 +401,7 @@ struct Content: View {
                     }
                   }
                 } else {
-                  Button("Paket wiederherstellen") {
+                  Button("Restore Package") {
                     let target =
                       external && e.allowsExternalInstall ? model.folder(.externalDisk) : nil
                     if external && e.allowsExternalInstall && target == nil { return }
@@ -405,8 +409,8 @@ struct Content: View {
                   }.buttonStyle(.borderedProminent)
                 }
               } else {
-                Text("Archivziel").font(.title3.bold())
-                Picker("Speicherort", selection: $place) {
+                Text("Archive destination").font(.title3.bold())
+                Picker("Location", selection: $place) {
                   ForEach(e.recipe.archives, id: \.self) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
                 let paths = e.recipe.archiveFolders?[place.rawValue]
@@ -416,20 +420,20 @@ struct Content: View {
                   if let path = NASArchiveFolder.displayPath(bookmark) {
                     Text(path).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                   }
-                  Button(e.active == nil ? "Archiv verlegen …" : "Paket auslagern …") {
+                  Button(e.active == nil ? "Move Archive…" : "Offload Package…") {
                     do { confirm = try NASArchiveFolder.resolve(bookmark) } catch {
                       model.error = error.localizedDescription
                     }
                   }.buttonStyle(.borderedProminent).disabled(model.sizes[e.id]?.issue != nil)
                 } else if let paths {
-                  Menu("Zulässigen Archivordner wählen") {
+                  Menu("Choose an Allowed Archive Folder") {
                     ForEach(paths, id: \.self) { path in
                       Button(path) { confirm = URL(fileURLWithPath: path) }
                     }
                   }.disabled(model.sizes[e.id]?.issue != nil)
                 } else {
                   Button(
-                    e.active == nil ? "Zielordner für das Archiv wählen …" : "Paket auslagern …"
+                    e.active == nil ? "Choose Archive Destination…" : "Offload Package…"
                   ) { confirm = model.folder(place) }
                   .buttonStyle(.borderedProminent)
                   .disabled(model.sizes[e.id]?.issue != nil)
@@ -460,27 +464,27 @@ struct Content: View {
           if folder != nil, e.recipe.archives.contains(.nas) { place = .nas }
         }
         .confirmationDialog(
-          "Paket nach der Prüfung verschieben?",
+          "Move the package after verification?",
           isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })
         ) {
           if let target = confirm {
-            Button("Verschieben") {
+            Button("Move") {
               model.run { try $0.archive(e.id, directory: target, place: place, reporting: $1) }
               confirm = nil
             }
           }
-          Button("Abbrechen", role: .cancel) { confirm = nil }
+          Button("Cancel", role: .cancel) { confirm = nil }
         } message: {
           Text(
-            "Ziel: \(confirm?.path ?? ""). Nach erfolgreicher Prüfung wird die bisherige Quelle entfernt."
+            "Destination: \(confirm?.path ?? ""). The source will be removed after verification."
           )
         }
       } else {
         ContentUnavailableView {
-          Label("Keine Pakete", systemImage: "shippingbox")
+          Label("No packages", systemImage: "shippingbox")
         } description: {
           Text(
-            "Unterstützte Installationen werden beim Start erkannt. Für weitere Pakete kannst du ein Rezept importieren."
+            "CrateRoost detects supported installations at launch. To add another package, import a recipe."
           )
         }
       }
@@ -490,7 +494,7 @@ struct Content: View {
       "CrateRoost",
       isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })
     ) {
-      Button("Schließen") { model.error = nil }
+      Button("Close") { model.error = nil }
     } message: {
       Text(model.error ?? "")
     }

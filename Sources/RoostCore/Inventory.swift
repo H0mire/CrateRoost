@@ -18,14 +18,14 @@ public struct DirectoryUsage: Equatable {
     var result = Self()
     guard (try? ensureDirectory(directory)) != nil, let path = strdup(directory.path) else {
       result.complete = false
-      result.issue = "Ordner fehlt oder ist verknüpft."
+      result.issue = "The folder is missing or is a symbolic link."
       return result
     }
     defer { free(path) }
     var paths: [UnsafeMutablePointer<CChar>?] = [path, nil]
     guard let tree = fts_open(&paths, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, nil) else {
       result.complete = false
-      result.issue = "Ordner nicht lesbar."
+      result.issue = "Cannot read the folder."
       return result
     }
     defer { fts_close(tree) }
@@ -37,7 +37,7 @@ public struct DirectoryUsage: Equatable {
       guard let node = fts_read(tree) else {
         if errno != 0 {
           result.complete = false
-          result.issue = "Bestand unvollständig lesbar."
+          result.issue = "Some items could not be read."
         }
         break
       }
@@ -46,21 +46,21 @@ public struct DirectoryUsage: Equatable {
       case FTS_DP: continue
       case FTS_DNR, FTS_ERR, FTS_NS, FTS_DC:
         result.complete = false
-        result.issue = "Bestand unvollständig lesbar."
+        result.issue = "Some items could not be read."
         continue
       default: break
       }
       guard let s = e.fts_statp?.pointee else {
         result.complete = false
-        result.issue = "Dateistatus fehlt."
+        result.issue = "File information is unavailable."
         continue
       }
       if device == nil { device = s.st_dev }
       if s.st_dev != device {
-        result.issue = "Enthält einen eingehängten Datenträger."
+        result.issue = "Contains a mounted volume."
         continue
       }
-      if s.st_uid != uid { result.issue = "Enthält Dateien mit anderem Eigentümer." }
+      if s.st_uid != uid { result.issue = "Contains files owned by another user." }
       let kind = s.st_mode & S_IFMT
       if kind == S_IFDIR {
         let name = String(cString: e.fts_path + Int(e.fts_pathlen) - Int(e.fts_namelen))
@@ -75,7 +75,7 @@ public struct DirectoryUsage: Equatable {
         links[s.st_ino] = (found + 1, Int(s.st_nlink), Int64(s.st_blocks) * 512)
         if found > 0 { continue }
       } else if kind != S_IFREG && kind != S_IFLNK {
-        result.issue = "Enthält eine Spezialdatei."
+        result.issue = "Contains a special file."
       }
       result.bytes += Int64(s.st_blocks) * 512
     }
@@ -83,7 +83,7 @@ public struct DirectoryUsage: Equatable {
       if let device { result.shared[FileKey(device: device, inode: inode)] = link.bytes }
     }
     if access(directory.deletingLastPathComponent().path, W_OK | X_OK) != 0 {
-      result.issue = "Am Ursprung fehlt das Recht zum Verschieben."
+      result.issue = "Permission to move the source folder is missing."
     }
     return result
   }
@@ -121,7 +121,7 @@ public struct PackageUsage {
       if (try? Place.detect(path)) != .internalDisk { result.internalOnly = false }
       var measured = DirectoryUsage.measure(path)
       if measured.containsCache && entry.recipe.selectedSupport?.contains(path.path) == true {
-        measured.issue = "Der Zusatzordner enthält inzwischen einen Cache."
+        measured.issue = "The additional folder now contains a cache."
       }
       result.parts[path.path] = measured
     }

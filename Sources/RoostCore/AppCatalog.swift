@@ -1,47 +1,46 @@
 import Foundation
 
 extension Recipe {
-  /// Only claim known installations whose on-disk bundle identity and executable match.
-  static func applications(in directory: URL) -> [Recipe] {
-    struct Application {
-      let name: String
-      let filename: String
-      let bundleID: String
-      let scope: String
-      var portable = false
-    }
+  struct Application {
+    let name: String
+    let filename: String
+    let bundleID: String
+    let scope: String
+    var portable = false
+  }
 
+  static let appCatalog: [Application] = {
     var catalog = [
       Application(
         name: "Android Studio", filename: "Android Studio.app",
         bundleID: "com.google.android.studio",
         scope:
-          "IDE mit eingebetteter Java-Laufzeit und mitgelieferten Plugins. Separat installierte Android-SDKs, Emulatoren und Projekte bleiben lokal."
+          "Includes the IDE, its bundled Java runtime, and bundled plugins. Separately installed Android SDKs, emulators, and projects stay on this Mac."
       ),
       Application(
         name: "3D Slicer", filename: "Slicer.app", bundleID: "org.slicer.slicer",
         scope:
-          "Slicer mit allen im App-Bundle installierten Modulen und Erweiterungen. Extern gespeicherte Bilddaten und Szenen bleiben lokal."
+          "Includes Slicer and the modules and extensions installed in its app bundle. Images and scenes stored elsewhere stay on this Mac."
       ),
       Application(
         name: "GIMP", filename: "GIMP.app", bundleID: "org.gimp.gimp",
         scope:
-          "Bildeditor mit mitgelieferten Bibliotheken und Werkzeugen. Persönliche Pinsel, Benutzer-Plug-ins und Bilddateien außerhalb der App bleiben lokal."
+          "Includes the image editor and its bundled libraries and tools. Personal brushes, user plugins, and images outside the app stay on this Mac."
       ),
       Application(
         name: "OBS Studio", filename: "OBS.app", bundleID: "com.obsproject.obs-studio",
         scope:
-          "OBS mit eingebetteten Plug-ins und Frameworks. Separat gespeicherte Profile, Szenensammlungen und Aufnahmen bleiben lokal."
+          "Includes OBS and its bundled plugins and frameworks. Profiles, scene collections, and recordings stored separately stay on this Mac."
       ),
       Application(
         name: "VLC", filename: "VLC.app", bundleID: "org.videolan.vlc",
         scope:
-          "Player mit Codecs und mitgelieferten Plug-ins. Medien und persönliche Einstellungen bleiben lokal.",
+          "Includes the player, codecs, and bundled plugins. Media and personal settings stay on this Mac.",
         portable: true),
       Application(
         name: "IINA", filename: "IINA.app", bundleID: "com.colliderli.iina",
         scope:
-          "Player mit eingebetteten Wiedergabebibliotheken. Medien, Benutzer-Plug-ins und persönliche Einstellungen bleiben lokal."
+          "Includes the player and its bundled playback libraries. Media, user plugins, and personal settings stay on this Mac."
       ),
     ]
     let additional = [
@@ -80,9 +79,14 @@ extension Recipe {
     catalog += additional.map {
       Application(
         name: $0.0, filename: $0.1 + ".app", bundleID: $0.2,
-        scope: "Programmpaket mit seinen eingebetteten Komponenten.")
+        scope: "Includes the app bundle and its embedded components.")
     }
-    return catalog.compactMap { app in
+    return catalog
+  }()
+
+  /// Only claim known installations whose on-disk bundle identity and executable match.
+  static func applications(in directory: URL) -> [Recipe] {
+    appCatalog.compactMap { app in
       let root = directory.appendingPathComponent(app.filename)
       guard (try? ensureDirectory(root)) != nil else { return nil }
       let contents = root.appendingPathComponent("Contents")

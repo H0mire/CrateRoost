@@ -23,7 +23,7 @@ func ensureDirectory(_ url: URL) throws {
   guard lstat(url.path, &s) == 0, (s.st_mode & S_IFMT) == S_IFDIR,
     url.resolvingSymlinksInPath().standardizedFileURL.path == url.standardizedFileURL.path
   else {
-    throw RoostError("Ordner fehlt oder ist verknüpft: \(url.path)")
+    throw RoostError("The folder is missing or is a symbolic link: \(url.path)")
   }
 }
 
@@ -43,14 +43,14 @@ func generation(
   func visit(_ path: URL, _ relative: String) throws {
     var s = stat()
     guard lstat(path.path, &s) == 0, s.st_dev == rootInfo.st_dev else {
-      throw RoostError("Datei geändert oder eingebundenes Volume: \(path.path)")
+      throw RoostError("File changed or belongs to a mounted volume: \(path.path)")
     }
     guard s.st_uid == geteuid() else {
-      throw RoostError("Abweichender Dateieigentümer: " + path.path)
+      throw RoostError("File owned by another user: " + path.path)
     }
     let kind = s.st_mode & S_IFMT
     guard [S_IFDIR, S_IFREG, S_IFLNK].contains(kind) else {
-      throw RoostError("Spezialdatei: \(path.path)")
+      throw RoostError("Special file: \(path.path)")
     }
     if kind == S_IFREG && s.st_nlink > 1 {
       if sharedFiles != nil {
@@ -92,7 +92,7 @@ func tar(_ args: [String], writing: Bool, operation: (FileHandle) throws -> Void
   let data = Pipe()
   let log = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   guard fm.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
-  else { throw RoostError("Temporäres Protokoll nicht verfügbar.") }
+  else { throw RoostError("Temporary log unavailable.") }
   defer { try? fm.removeItem(at: log) }
   let errors = try FileHandle(forWritingTo: log)
   defer { try? errors.close() }
@@ -132,7 +132,7 @@ func pack(_ source: URL, into root: URL, index: Int, progress: ProgressFn) throw
       var count = 0
       let url = partURL(root, index, parts.count)
       guard !exists(url), fm.createFile(atPath: url.path, contents: nil) else {
-        throw RoostError("Teil kann nicht angelegt werden.")
+        throw RoostError("Could not create the archive part.")
       }
       let output = try FileHandle(forWritingTo: url)
       defer { try? output.close() }
@@ -147,7 +147,7 @@ func pack(_ source: URL, into root: URL, index: Int, progress: ProgressFn) throw
         try output.write(contentsOf: block)
         hash.update(data: block)
         count += block.count
-        progress(.advance("Archivieren", Int64(block.count)))
+        progress(.advance("Archiving", Int64(block.count)))
       }
       if count == 0 {
         try fm.removeItem(at: url)
@@ -157,7 +157,7 @@ func pack(_ source: URL, into root: URL, index: Int, progress: ProgressFn) throw
       parts.append(Part(sha256: hex(hash.finalize()), size: count))
     }
   }
-  guard !parts.isEmpty else { throw RoostError("Leerer Archivstrom.") }
+  guard !parts.isEmpty else { throw RoostError("Empty archive stream.") }
   return parts
 }
 
@@ -167,7 +167,7 @@ func readPart(_ url: URL, _ part: Part, didRead: (Int64) -> Void = { _ in }) thr
   var s = stat()
   guard (1...partSize).contains(part.size), lstat(url.path, &s) == 0,
     (s.st_mode & S_IFMT) == S_IFREG, s.st_size == part.size
-  else { throw RoostError("Archivteil fehlt oder ist beschädigt: \(url.lastPathComponent)") }
+  else { throw RoostError("Archive part missing or damaged: \(url.lastPathComponent)") }
   let input = try FileHandle(forReadingFrom: url)
   defer { try? input.close() }
   var data = Data()
@@ -181,7 +181,7 @@ func readPart(_ url: URL, _ part: Part, didRead: (Int64) -> Void = { _ in }) thr
     didRead(Int64(block.count))
   }
   guard data.count == part.size, hex(SHA256.hash(data: data)) == part.sha256 else {
-    throw RoostError("SHA-256 stimmt nicht: \(url.lastPathComponent)")
+    throw RoostError("SHA-256 checksum mismatch: \(url.lastPathComponent)")
   }
   return data
 }

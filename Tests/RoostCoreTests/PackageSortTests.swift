@@ -11,7 +11,7 @@ final class PackageSortTests: XCTestCase {
   }
 
   func testNaturalNamesAndStableTies() {
-    let list = [entry("b", "Modell 10"), entry("z", "Modell 2"), entry("a", "Modell 2")]
+    let list = [entry("b", "Model 10"), entry("z", "Model 2"), entry("a", "Model 2")]
     XCTAssertEqual(
       PackageSort.name.ordered(list, ascending: true, dates: [:], bytes: [:]).map(\.id),
       ["a", "z", "b"])

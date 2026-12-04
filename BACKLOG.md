@@ -1,20 +1,20 @@
 # Backlog
 
-## Ausgelagerte Apps über Spotlight starten
+## Launch offloaded apps from Spotlight
 
-**Status** · Geplant
+**Status** · Planned
 
-Eine ausgelagerte App oder ein Spiel bleibt auf dem Mac unter dem gewohnten Namen auffindbar. Wer den Eintrag startet, erhält vor der Übertragung eine Größen- und Zeitangabe. Nach Bestätigung holt CrateRoost das vollständige Paket an einen zulässigen Installationsort zurück und startet die gewünschte App.
+An offloaded app or game stays discoverable on the Mac under its familiar name. Opening its entry shows the download size and estimated duration. After confirmation, CrateRoost restores the entire package to an allowed installation path and launches the requested app.
 
-### Ablauf und Abnahme
+### Flow and acceptance criteria
 
-1. **Auffindbarkeit.** Nach dem Auslagern ist ein lokaler Starteintrag mit Namen und erkennbarem Symbol in Spotlight auffindbar. Ein Test über Finder und Launch Services prüft, welches Programm tatsächlich geöffnet wird. Beim regulären Start eines installierten Pakets öffnet sich die Original-App.
-2. **Konkreter Dialog.** Vor dem ersten gelesenen Archivteil zeigt der Dialog App- oder Spielname, Archivquelle, Zielort, zu übertragende GB, benötigten freien Zielplatz und geschätzte Gesamtdauer. Aktionen heißen **Laden und starten** und **Abbrechen**.
-3. **Erfahrungswerte.** CrateRoost speichert lokal die Datenmenge und Laufzeit abgeschlossener Wiederherstellungen. Die Schätzung verwendet vergleichbare Transfers derselben Quelle und Zielklasse und berücksichtigt das Prüfen und Entpacken. Fehlen ausreichend vergleichbare Messungen, zeigt der Dialog „Noch keine verlässliche Schätzung“. Im Transfer aktualisiert sich die Restzeit anhand des gemessenen Fortschritts.
-4. **Ein Transfer pro Paket.** Weitere Startversuche während des Ladens zeigen den bestehenden Fortschritt. Bei Abbruch, fehlendem Volume, zu wenig Speicher oder beschädigtem Archiv bleibt der Starteintrag für einen weiteren Versuch nutzbar.
-5. **Start nach Abschluss.** Erst nach erfolgreicher Integritätsprüfung und Freigabe sämtlicher Paketkomponenten öffnet CrateRoost das im Rezept hinterlegte App-Bundle über Launch Services. Auch bei mehreren Startversuchen öffnet es sich genau einmal. Ein fehlgeschlagener Programmstart lässt sich ohne erneute Übertragung wiederholen.
-6. **Prüfung auf einem Mac.** Den Ablauf mit einer portablen App und einem Paket mit festem Installationspfad über das NAS testen. Spotlight-Neuindexierung, Neustart bei ausgelagertem Paket, getrennte Freigabe, doppelte Startanforderung und Abbruch während der Rückholung gehören zur Abnahme.
+1. **Discovery.** After offload, Spotlight finds a local launcher with the app's name and a recognizable icon. Verify through Finder and Launch Services which app actually opens. Opening an installed package launches the original app.
+2. **Restore confirmation.** Before reading the first archive part, show the app or game name, archive source, destination, GB to transfer, required free space, and estimated total duration. Offer **Download and Launch** and **Cancel**.
+3. **Estimation.** Record the byte count and elapsed time of completed restores locally. Estimate from comparable transfers with the same source and destination class, including verification and extraction. With too few comparable measurements, show “No reliable estimate yet.” Once the transfer starts, update time remaining from its measured progress.
+4. **One transfer per package.** Additional launch attempts show the transfer already in progress. After cancellation, a disconnected volume, insufficient space, or a damaged archive, the launcher remains available for a retry.
+5. **Launch after restore.** Open the app bundle identified by the recipe through Launch Services once integrity checks pass and all components are in place. Multiple launch attempts open the app only once. If launching fails, retry without repeating the transfer.
+6. **Mac acceptance test.** Exercise the flow over a NAS with a portable app and a package with a fixed installation path. Cover Spotlight reindexing, restarting the Mac while the package is offloaded, disconnecting the share, duplicate launch requests, and canceling a restore.
 
-### Technische Klärung
+### Implementation questions
 
-Einen signierten lokalen Starter mit eigener Identität und paketbezogener Zuordnung gegen das Verhalten von Spotlight und Launch Services prüfen. Der Starter darf die Bundle-ID der Original-App, bestehende Dokumentzuordnungen und den für die Wiederherstellung reservierten Originalpfad nicht beanspruchen. Das Rezept braucht einen eindeutigen relativen Pfad zum startbaren Bundle, auch bei Paketen mit mehreren Anwendungen.
+Test a signed local launcher with its own bundle identifier and a per-package association against Spotlight and Launch Services. It must leave the original app's bundle identifier, document associations, and reserved restore path available to that app. Recipes need an unambiguous relative path to the launchable bundle, including for packages containing multiple apps.

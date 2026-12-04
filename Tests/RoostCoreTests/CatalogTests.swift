@@ -55,7 +55,7 @@ final class CatalogTests: XCTestCase {
     let gimp = try bundle("GIMP.app", "org.gimp.gimp")
     let library = try Library(root: root.appendingPathComponent("Registry"))
     let manual = Recipe(
-      id: "my-player", title: "Mein Player", components: [player.path],
+      id: "my-player", title: "My Player", components: [player.path],
       archives: [.nas], externalInstall: false, closeApps: [])
     try library.register(manual)
     let detected = Recipe.applications(in: root)
@@ -72,6 +72,51 @@ final class CatalogTests: XCTestCase {
     XCTAssertEqual(Set(entries.map(\.id)), ["my-player", "org.gimp.gimp"])
     XCTAssertEqual(entries.first { $0.id == manual.id }?.recipe, manual)
     XCTAssertNotNil(entries.first { $0.id == "org.gimp.gimp" }?.archive)
+  }
+
+  func testStoredCatalogTextLoadsInEnglishWithoutInstalledComponents() throws {
+    let library = try Library(root: root.appendingPathComponent("Registry"))
+    func stored(_ path: String, _ title: String, _ note: String, id: String? = nil) throws -> Entry
+    {
+      var recipe = Recipe(
+        id: id ?? DataCatalog.identifier(for: path), title: title, components: [path],
+        archives: [.nas], externalInstall: false, closeApps: [])
+      recipe.scopeNote = note
+      var entry = Entry(recipe: recipe)
+      entry.active = nil
+      try library.save(entry)
+      return try XCTUnwrap(library.entries().first { $0.id == recipe.id })
+    }
+    let path = "~/.rustup/toolchains/example"
+    let note =
+      "Eigenständiges Datenpaket. Erkannt an bin/rustc und lib/rustlib/components. Rückkehr an den ursprünglichen Pfad."
+    let rust = try stored(path, "Rust-Toolchain · example", note)
+    XCTAssertEqual(rust.recipe.title, "Rust toolchain · example")
+    XCTAssertEqual(
+      rust.recipe.scopeNote,
+      "Standalone data package identified by bin/rustc and lib/rustlib/components. Restores to its original path."
+    )
+    XCTAssertEqual(rust.recipe.components, [path])
+    XCTAssertNil(rust.active)
+
+    let brew = try stored(
+      "/opt/homebrew/Cellar/llvm/19", "Homebrew · llvm · 19",
+      "Installierter Homebrew-Keg am festen Versionspfad. Verlinkte Befehle und abhängige Programme benötigen ihn. Vor dem Auslagern alle Nutzer beenden. Eine Neuinstallation oder Aktualisierung kann den Rückkehrpfad belegen. Laut lokalen Installationsbelegen verwendet von example-tool."
+    )
+    XCTAssertTrue(
+      brew.recipe.scopeNote?.hasSuffix(
+        "Local installation receipts list these dependents: example-tool.") == true)
+    let app = try stored(
+      "/Applications/Docker.app", "Docker Desktop",
+      "Programmpaket mit seinen eingebetteten Komponenten.", id: "com.docker.docker")
+    XCTAssertEqual(app.recipe.scopeNote, "Includes the app bundle and its embedded components.")
+
+    let custom = try stored(path, "My SDK", "My project notes")
+    XCTAssertEqual(custom.recipe.title, "My SDK")
+    XCTAssertEqual(custom.recipe.scopeNote, "My project notes")
+    let imported = try stored(path, "Rust-Toolchain · example", note, id: "custom-toolchain")
+    XCTAssertEqual(imported.recipe.title, "Rust-Toolchain · example")
+    XCTAssertEqual(imported.recipe.scopeNote, note)
   }
 
   func testVLCCopyRestoresAndRunsOnExternalVolume() throws {

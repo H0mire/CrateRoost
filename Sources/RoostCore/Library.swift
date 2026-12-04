@@ -9,7 +9,7 @@ public final class Library {
   private func signature(_ url: URL, _ part: Part) throws -> String {
     var s = stat()
     guard lstat(url.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG else {
-      throw RoostError("Archivteil fehlt.")
+      throw RoostError("An archive part is missing.")
     }
     return [
       part.sha256, String(s.st_dev), String(s.st_ino), String(s.st_size),
@@ -43,7 +43,7 @@ public final class Library {
     lockFD = open(
       self.root.appendingPathComponent("library.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
     guard lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
-      throw RoostError("Die Bibliothek ist bereits geöffnet oder nicht beschreibbar.")
+      throw RoostError("The library is already open or cannot be written to.")
     }
   }
   deinit { if lockFD >= 0 { close(lockFD) } }
@@ -51,7 +51,11 @@ public final class Library {
     try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).filter {
       $0.pathExtension == "json"
     }
-    .map { try JSONDecoder().decode(Entry.self, from: Data(contentsOf: $0)) }.sorted {
+    .map { url in
+      var entry = try JSONDecoder().decode(Entry.self, from: Data(contentsOf: url))
+      entry.recipe.translateLegacyCatalogText()
+      return entry
+    }.sorted {
       $0.recipe.title < $1.recipe.title
     }
   }
@@ -68,16 +72,16 @@ public final class Library {
     for path in recipe.originals {
       try ensureDirectory(path)
       guard try Place.detect(path) == .internalDisk else {
-        throw RoostError("Der Ursprung muss auf der internen Platte liegen.")
+        throw RoostError("The source must be on the internal drive.")
       }
     }
     let current = try entries()
     guard !current.contains(where: { $0.id == recipe.id }) else {
-      throw RoostError("Paket bereits erfasst.")
+      throw RoostError("The package is already in the library.")
     }
     for other in current.flatMap({ $0.recipe.originals }) {
       for path in recipe.originals where overlaps(path, other) {
-        throw RoostError("Komponente gehört bereits zu einem Paket.")
+        throw RoostError("This component already belongs to a package.")
       }
     }
     try save(Entry(recipe: recipe))
@@ -112,7 +116,7 @@ public final class Library {
   }
   func load(_ id: String) throws -> Entry {
     guard let entry = try entries().first(where: { $0.id == id }) else {
-      throw RoostError("Unbekanntes Paket.")
+      throw RoostError("Unknown package.")
     }
     try entry.recipe.validate()
     return entry
@@ -120,7 +124,7 @@ public final class Library {
   private func closedApps(_ entry: Entry) throws {
     for id in entry.recipe.closeApps
     where !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
-      throw RoostError("Bitte zuerst die Anwendung \(id) beenden.")
+      throw RoostError("Quit \(id) first.")
     }
   }
   private func noOpenFiles(_ directory: URL) throws {
@@ -134,7 +138,7 @@ public final class Library {
     let result = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     guard process.terminationStatus == 1, result.isEmpty else {
-      throw RoostError("Offene Dateien oder fehlende Leserechte in \(directory.path).")
+      throw RoostError("Close open files and check read access in \(directory.path).")
     }
   }
 
@@ -149,30 +153,30 @@ public final class Library {
   ) throws {
     var entry = try load(id)
     guard !entry.needsRecovery, entry.recipe.archives.contains(place) else {
-      throw RoostError("Archivziel unzulässig.")
+      throw RoostError("This archive destination is not allowed.")
     }
     try ensureDirectory(directory)
     guard try Place.detect(directory) == place else {
-      throw RoostError("Der gewählte Ordner liegt auf einem anderen Datenträgertyp.")
+      throw RoostError("The selected folder is on a different type of drive.")
     }
     if let allowed = entry.recipe.archiveFolders?[place.rawValue],
       !allowed.contains(directory.standardizedFileURL.path)
     {
-      throw RoostError("Ordner ist für dieses Paket nicht zugelassen.")
+      throw RoostError("This folder is not an allowed destination for this package.")
     }
     let sources = entry.active ?? []
     for source in sources {
       guard
         !(directory.standardizedFileURL.path.lowercased() + "/").hasPrefix(
           source.standardizedFileURL.path.lowercased() + "/")
-      else { throw RoostError("Das Ziel liegt im Paket.") }
+      else { throw RoostError("The destination is inside the package.") }
       try ensureDirectory(source)
     }
     if let old = entry.archive,
       directory.standardizedFileURL.path.hasPrefix(old.folder.standardizedFileURL.path + "/")
         || directory.path == old.folder.path
     {
-      throw RoostError("Bitte einen Ordner außerhalb des bisherigen Archivs wählen.")
+      throw RoostError("Choose a folder outside the current archive.")
     }
     if !sources.isEmpty {
       try closedApps(entry)
@@ -182,7 +186,7 @@ public final class Library {
           entry.recipe.relatedData(reserved: reserved).filter(\.selectable).map { $0.url.path })
         guard Set(selected).isSubset(of: available) else {
           throw RoostError(
-            "Die Zuordnung eines Zusatzordners hat sich geändert. Bitte die Auswahl prüfen.")
+            "An additional folder’s association has changed. Review the selection.")
         }
       }
     }
@@ -218,7 +222,7 @@ public final class Library {
     var trees = [String]()
     let old = entry.archive
     if entry.active != nil {
-      report(.status("Bestand prüfen"))
+      report(.status("Checking package contents"))
       var estimatedBytes: Int64 = 0
       var pins = HardlinkSet(id: UUID(), sources: sources)
       for (i, source) in sources.enumerated() {
@@ -230,14 +234,14 @@ public final class Library {
           guard
             let volume = try source.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
           else {
-            throw RoostError("Hardlinks benötigen ein Quellvolume mit stabiler Volume-ID.")
+            throw RoostError("Hard links require a source volume with a stable volume ID.")
           }
           pins.components[i] = HardlinkSet.Component(volume: volume, files: files)
         }
         if entry.recipe.selectedSupport?.contains(source.path) == true
           && DirectoryUsage.measure(source).containsCache
         {
-          throw RoostError("Zusatzordner enthält einen Cache. Bitte aus dem Paket abwählen.")
+          throw RoostError("The additional folder contains a cache. Deselect it before offloading.")
         }
       }
       if !pins.components.isEmpty {
@@ -251,35 +255,35 @@ public final class Library {
           var files: [SharedFile] = []
           trees[i] = try generation(sources[i], sharedFiles: { files = $0 })
           guard files == component.files else {
-            throw RoostError("Hardlinks haben sich während der Prüfung geändert.")
+            throw RoostError("Hard links changed during verification.")
           }
         }
         try pins.verifyMembers(in: sources)
       }
-      report(.begin("Archivieren", bytes: estimatedBytes, pass: 1, passes: 2))
+      report(.begin("Archiving", bytes: estimatedBytes, pass: 1, passes: 2))
       for (i, source) in sources.enumerated() {
         parts.append(try pack(source, into: destination, index: i, progress: report))
         guard try generation(source) == trees[i] else {
-          throw RoostError("Paket wurde während des Lesens verändert.")
+          throw RoostError("The package changed while it was being read.")
         }
       }
     } else if let old {
-      report(.begin("Übertragen", bytes: old.bytes, pass: 1, passes: 2))
+      report(.begin("Transferring", bytes: old.bytes, pass: 1, passes: 2))
       for (i, group) in old.parts.enumerated() {
         for (j, part) in group.enumerated() {
           let bytes = try checkedPart(partURL(old.folder, i, j), part)
           let url = partURL(destination, i, j)
           let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-          guard fd >= 0 else { throw RoostError("Archivteil kann nicht angelegt werden.") }
+          guard fd >= 0 else { throw RoostError("Could not create the archive part.") }
           let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-          try writePart(bytes, to: output) { report(.advance("Übertragen", $0)) }
+          try writePart(bytes, to: output) { report(.advance("Transferring", $0)) }
           try output.close()
         }
       }
       parts = old.parts
       trees = old.trees
     } else {
-      throw RoostError("Keine Paketquelle vorhanden.")
+      throw RoostError("No package source is available.")
     }
     let receipt = Archive(
       folder: destination, place: place, parts: parts, trees: trees,
@@ -297,7 +301,7 @@ public final class Library {
     try save(entry)
     committed = true
     if entry.retirement != nil { try retire(&entry, report) }
-    report(.status("Abschließen"))
+    report(.status("Finishing"))
     try cleanup(&entry)
   }
   private func cleanup(_ entry: inout Entry) throws {
@@ -305,7 +309,7 @@ public final class Library {
     let parent = old.folder.deletingLastPathComponent()
     try ensureDirectory(parent)
     guard try Place.detect(parent) == old.place else {
-      throw RoostError("Bisheriges Archivvolume fehlt.")
+      throw RoostError("The previous archive volume is unavailable.")
     }
     if exists(old.folder) {
       try ensureDirectory(old.folder)
@@ -332,21 +336,21 @@ public final class Library {
     try save(entry)
   }
   private func verify(_ archive: Archive, pass: Int, _ report: ProgressFn) throws {
-    report(.begin("Prüfsummen vergleichen", bytes: archive.bytes, pass: pass, passes: pass))
+    report(.begin("Verifying checksums", bytes: archive.bytes, pass: pass, passes: pass))
     try ensureDirectory(archive.folder)
     for (i, group) in archive.parts.enumerated() {
       for (j, part) in group.enumerated() {
         _ = try checkedPart(partURL(archive.folder, i, j), part) {
-          report(.advance("Prüfsummen vergleichen", $0))
+          report(.advance("Verifying checksums", $0))
         }
       }
     }
   }
   private func retire(_ entry: inout Entry, _ report: ProgressFn) throws {
-    report(.status("Quelle prüfen"))
+    report(.status("Checking source"))
     guard let ticket = entry.retirement, let sources = entry.active, let archive = entry.archive,
       archive.trees.count == sources.count
-    else { throw RoostError("Unvollständiger Auslagerungsauftrag.") }
+    else { throw RoostError("Incomplete offload request.") }
     try closedApps(entry)
     let held = sources.enumerated().map { index, source in
       source.deletingLastPathComponent().appendingPathComponent(
@@ -357,13 +361,13 @@ public final class Library {
         for (i, source) in sources.enumerated() {
           try Task.checkCancellation()
           if exists(source) {
-            guard !exists(held[i]) else { throw RoostError("Ursprungspfad neu belegt.") }
+            guard !exists(held[i]) else { throw RoostError("The original path is now occupied.") }
             try noOpenFiles(source)
             try fm.moveItem(at: source, to: held[i])
           }
           try noOpenFiles(held[i])
           guard try generation(held[i]) == archive.trees[i] else {
-            throw RoostError("Quelle hat sich geändert.")
+            throw RoostError("The source has changed.")
           }
         }
         try entry.hardlinks?.verifyPins()
@@ -379,12 +383,12 @@ public final class Library {
     }
     try entry.hardlinks?.verifyPins()
     for i in sources.indices where exists(held[i]) {
-      guard !exists(sources[i]) else { throw RoostError("Ursprungspfad neu belegt.") }
+      guard !exists(sources[i]) else { throw RoostError("The original path is now occupied.") }
       if entry.deleting != i {
         entry.deleting = i
         try save(entry)
       }
-      report(.status("Bestätigte Quelle freigeben"))
+      report(.status("Removing verified source"))
       try fm.removeItem(at: held[i])
     }
     entry.approved = nil
@@ -402,7 +406,7 @@ public final class Library {
   {
     var entry = try load(id)
     guard entry.active == nil, !entry.needsRecovery, entry.archive != nil else {
-      throw RoostError("Paket ist bereits installiert oder in Bearbeitung.")
+      throw RoostError("The package is already installed or a transfer is in progress.")
     }
     try entry.hardlinks?.verifyPins()
     var targets = entry.linkedInstallPaths ?? entry.recipe.originals
@@ -411,13 +415,13 @@ public final class Library {
       if let allowed = entry.recipe.externalFolders,
         !allowed.contains(external.standardizedFileURL.path)
       {
-        throw RoostError("Installationsordner ist nicht zugelassen.")
+        throw RoostError("This install folder is not allowed.")
       }
       guard entry.allowsExternalInstall, try Place.detect(external) == .externalDisk else {
-        throw RoostError("Externe Installation ist für dieses Paket unzulässig.")
+        throw RoostError("This package cannot be installed on an external drive.")
       }
       var volume = statfs()
-      guard statfs(external.path, &volume) == 0 else { throw RoostError("Volume nicht verfügbar.") }
+      guard statfs(external.path, &volume) == 0 else { throw RoostError("Volume unavailable.") }
       let filesystem = withUnsafeBytes(of: &volume.f_fstypename) {
         String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
       }
@@ -425,7 +429,7 @@ public final class Library {
         let uuid = try external.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
       else {
         throw RoostError(
-          "Externe Installationen benötigen ein APFS- oder HFS+-Volume mit Volume-ID.")
+          "An external installation requires an APFS or HFS+ volume with a volume ID.")
       }
       entry.installVolume = uuid
       targets = targets.enumerated().map {
@@ -434,7 +438,7 @@ public final class Library {
       }
     }
     for target in targets where exists(target) {
-      throw RoostError("Ziel bereits belegt: \(target.path)")
+      throw RoostError("The destination is already occupied: \(target.path)")
     }
     entry.restoring = targets
     entry.restoreID = UUID()
@@ -445,12 +449,12 @@ public final class Library {
   private func install(_ entry: inout Entry, _ report: ProgressFn) throws {
     guard let targets = entry.restoring, let ticket = entry.restoreID, let archive = entry.archive,
       archive.parts.count == targets.count
-    else { throw RoostError("Unvollständiger Wiederherstellungsauftrag.") }
+    else { throw RoostError("Incomplete restore request.") }
     try closedApps(entry)
     func identity(_ url: URL) throws -> String {
       var s = stat()
       guard lstat(url.path, &s) == 0, s.st_mode & S_IFMT == S_IFDIR else {
-        throw RoostError("Ungültiges Installationsziel.")
+        throw RoostError("Invalid install destination.")
       }
       return "\(s.st_dev):\(s.st_ino)"
     }
@@ -459,7 +463,7 @@ public final class Library {
     let remaining = zip(targets, archive.parts).reduce(Int64(0)) { sum, pair in
       exists(pair.0) ? sum : sum + pair.1.reduce(Int64(0)) { $0 + Int64($1.size) }
     }
-    report(.begin("Wiederherstellen", bytes: remaining, pass: 1, passes: 1))
+    report(.begin("Restoring", bytes: remaining, pass: 1, passes: 1))
     for (i, target) in targets.enumerated() {
       let parent = target.deletingLastPathComponent()
       let origin = target.path == entry.recipe.originals[i].path
@@ -467,19 +471,19 @@ public final class Library {
       while !exists(ancestor) { ancestor = ancestor.deletingLastPathComponent() }
       try ensureDirectory(ancestor)
       guard try Place.detect(ancestor) == (origin ? .internalDisk : .externalDisk) else {
-        throw RoostError("Installationsvolume fehlt.")
+        throw RoostError("The installation volume is unavailable.")
       }
       if let uuid = entry.installVolume,
         try ancestor.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString != uuid
       {
-        throw RoostError("Bitte das ursprüngliche Installationsvolume anschließen.")
+        throw RoostError("Connect the original installation volume.")
       }
       try fm.createDirectory(at: parent, withIntermediateDirectories: true)
       try ensureDirectory(parent)
       let stage = parent.appendingPathComponent(".crateroost-install-\(ticket)-\(i)")
       if exists(target) {
         guard let known = entry.ready?[String(i)], try identity(target) == known else {
-          throw RoostError("Ziel bereits belegt: \(target.path)")
+          throw RoostError("The destination is already occupied: \(target.path)")
         }
         continue
       }
@@ -491,7 +495,7 @@ public final class Library {
       try tar(["--mac-metadata", "-xpf", "-", "-C", stage.path], writing: true) { output in
         for (j, part) in archive.parts[i].enumerated() {
           let bytes = try checkedPart(partURL(archive.folder, i, j), part)
-          try writePart(bytes, to: output) { report(.advance("Wiederherstellen", $0)) }
+          try writePart(bytes, to: output) { report(.advance("Restoring", $0)) }
         }
       }
       try entry.hardlinks?.reconnect(i, in: stage)
@@ -499,20 +503,22 @@ public final class Library {
       try save(entry)
       unpacked = true
     }
-    report(.status("Installation abschließen"))
+    report(.status("Finishing installation"))
     try closedApps(entry)
     for (i, target) in targets.enumerated() {
       let stage = target.deletingLastPathComponent().appendingPathComponent(
         ".crateroost-install-" + ticket.uuidString + "-" + String(i))
       if exists(stage) {
-        guard !exists(target) else { throw RoostError("Ziel wurde inzwischen belegt.") }
+        guard !exists(target) else {
+          throw RoostError("The destination was occupied during the restore.")
+        }
         try fm.moveItem(at: stage, to: target)
       }
     }
     for (i, target) in targets.enumerated() {
       guard let expected = entry.ready?[String(i)], try identity(target) == expected else {
         throw RoostError(
-          "Installationsziel konnte nach dem Freigeben nicht bestätigt werden. Archiv bleibt verfügbar."
+          "Could not verify the installation at its final location. The archive is still available."
         )
       }
     }
@@ -525,19 +531,19 @@ public final class Library {
     entry.restoreID = nil
     entry.ready = nil
     try save(entry)
-    report(.status("Abschließen"))
+    report(.status("Finishing"))
     try cleanup(&entry)
   }
   public func cancelRetirement(_ id: String) throws {
     var entry = try load(id)
     guard entry.canCancelRetirement, let ticket = entry.retirement, let sources = entry.active
     else {
-      throw RoostError("Auslagerung kann nur vor der ersten Entfernung zurückgenommen werden.")
+      throw RoostError("You can keep the installation only before the first component is removed.")
     }
     for (i, source) in sources.enumerated() {
       let held = source.deletingLastPathComponent().appendingPathComponent(
         ".crateroost-" + ticket.uuidString + "-" + String(i))
-      guard !exists(held) else { throw RoostError("Eine Komponente wird bereits freigegeben.") }
+      guard !exists(held) else { throw RoostError("A component is already being removed.") }
     }
     try entry.hardlinks?.release()
     entry.hardlinks = nil
@@ -553,7 +559,9 @@ public final class Library {
     if let staging = entry.packing, let place = entry.packingPlace {
       let parent = staging.deletingLastPathComponent()
       try ensureDirectory(parent)
-      guard try Place.detect(parent) == place else { throw RoostError("Archivvolume fehlt.") }
+      guard try Place.detect(parent) == place else {
+        throw RoostError("The archive volume is unavailable.")
+      }
       try entry.packingHardlinks?.release()
       if exists(staging) { try fm.removeItem(at: staging) }
       entry.packingHardlinks = nil
@@ -569,7 +577,7 @@ public final class Library {
     } else if entry.restoring != nil {
       try install(&entry, report)
     }
-    report(.status("Abschließen"))
+    report(.status("Finishing"))
     try cleanup(&entry)
   }
 }

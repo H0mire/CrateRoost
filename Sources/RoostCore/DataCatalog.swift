@@ -10,25 +10,44 @@ enum DataCatalog {
     let markers: [String]
     var children = false
     var consumers: [String] = []
+
+    static let dependentsPrefix = " Local installation receipts list these dependents: "
+
+    var scopeNote: String {
+      if path == "~/.lmstudio/extensions/backends" {
+        return
+          "Includes installed backends and their shared MLX, Python, and Torch runtimes. Quit LM Studio and stop local inference servers before offloading."
+      }
+      if path == "~/Library/Android/sdk" {
+        return
+          "Shared SDK for Android Studio, Unity, and command-line builds. Projects can use it through their configured SDK path."
+      }
+      if path.contains("/Cellar/") {
+        return
+          "This Homebrew keg uses a fixed version path. Stop any linked commands or dependent applications before offloading. Reinstalling or upgrading the formula may occupy the restore path."
+      }
+      return "Standalone data package identified by " + markers.joined(separator: " and ")
+        + ". Restores to its original path."
+    }
   }
   static let support = "~/Library/Application Support/"
   static let rules: [Rule] = [
     Rule(
-      path: support + "CrossOver/Bottles", name: "CrossOver-Bottle",
+      path: support + "CrossOver/Bottles", name: "CrossOver bottle",
       markers: ["cxbottle.conf", "drive_c", "system.reg"], children: true,
       consumers: ["com.codeweavers.CrossOver"]),
     Rule(
-      path: support + "Claude/vm_bundles/claudevm.bundle", name: "Claude · Virtuelle Maschine",
+      path: support + "Claude/vm_bundles/claudevm.bundle", name: "Claude · Virtual machine",
       markers: ["rootfs.img", "vmlinuz"], consumers: ["com.anthropic.claudefordesktop"]),
     Rule(
-      path: support + "com.gamemac.www/wine-engine/containers", name: "GameHub · Wine-Umgebungen",
+      path: support + "com.gamemac.www/wine-engine/containers", name: "GameHub · Wine environments",
       markers: ["base_containers", "virtual_containers", "wine_installations"],
       consumers: ["com.gamemac.www"]),
     Rule(
-      path: support + "anythingllm-desktop/storage/models", name: "AnythingLLM · Modelle",
+      path: support + "anythingllm-desktop/storage/models", name: "AnythingLLM · Models",
       markers: ["ollama/blobs", "ollama/manifests"], consumers: ["com.anythingllm"]),
     Rule(
-      path: support + "FluidAudio/Models", name: "FluidAudio-Modell",
+      path: support + "FluidAudio/Models", name: "FluidAudio model",
       markers: ["Encoder.mlmodelc", "config.json"], children: true),
     Rule(
       path: support + "MathWorks/ServiceHost", name: "MathWorks Service Host",
@@ -36,60 +55,60 @@ enum DataCatalog {
       consumers: ["com.mathworks.matlab"]),
     Rule(
       path: support + "Cursor/User/globalStorage/anysphere.cursor-agent-worker/agent-cli",
-      name: "Cursor · Agent-Laufzeit", markers: [".local/bin", ".local/share"],
+      name: "Cursor · Agent runtime", markers: [".local/bin", ".local/share"],
       consumers: ["com.todesktop.230313mzl4w4u92"]),
-    Rule(path: "~/.ollama/models", name: "Ollama · Modelle", markers: ["blobs", "manifests"]),
+    Rule(path: "~/.ollama/models", name: "Ollama · Models", markers: ["blobs", "manifests"]),
     Rule(
       path: "~/.lmstudio/extensions/backends",
-      name: "LM Studio · Inferenzlaufzeiten und Bibliotheken", markers: ["vendor/_amphibian"],
+      name: "LM Studio · Inference runtimes and libraries", markers: ["vendor/_amphibian"],
       consumers: ["ai.elementlabs.lmstudio"]),
     Rule(
-      path: "~/.rustup/toolchains", name: "Rust-Toolchain",
+      path: "~/.rustup/toolchains", name: "Rust toolchain",
       markers: ["bin/rustc", "lib/rustlib/components"], children: true),
     Rule(
-      path: "~/miniconda3/envs", name: "Conda-Umgebung", markers: ["conda-meta/history"],
+      path: "~/miniconda3/envs", name: "Conda environment", markers: ["conda-meta/history"],
       children: true),
     Rule(path: "~/.nvm/versions/node", name: "Node.js", markers: ["bin/node"], children: true),
     Rule(
       path: "~/Library/MetaXR/MetaXrSimulator", name: "Meta XR Simulator",
       markers: ["meta_openxr_simulator.json"], children: true),
     Rule(
-      path: support + "Claude/claude-code-vm", name: "Claude Code · VM-Laufzeit",
+      path: support + "Claude/claude-code-vm", name: "Claude Code · VM runtime",
       markers: ["claude", ".verified"], children: true,
       consumers: ["com.anthropic.claudefordesktop"]),
     Rule(
-      path: "~/Library/Python", name: "Python · Benutzerpakete",
+      path: "~/Library/Python", name: "Python · User packages",
       markers: ["lib/python/site-packages"], children: true),
     Rule(
-      path: "~/Library/Android/sdk", name: "Android SDK · Gemeinsame Installation",
+      path: "~/Library/Android/sdk", name: "Android SDK · Shared installation",
       markers: ["platform-tools/adb", "platforms"],
       consumers: ["com.google.android.studio", "com.unity3d.UnityEditor5.x"]),
     Rule(
       path: "~/Library/Containers/com.docker.docker/Data/vms/0/data",
-      name: "Docker · Virtueller Datenträger", markers: ["Docker.raw"],
+      name: "Docker · Virtual disk", markers: ["Docker.raw"],
       consumers: ["com.docker.docker"]),
     Rule(
       path: "~/Library/TinyTeX", name: "TinyTeX", markers: ["tlpkg/texlive.tlpdb", "texmf-dist"]),
     Rule(
-      path: "~/comfy-venv", name: "ComfyUI · Python-Umgebung",
+      path: "~/comfy-venv", name: "ComfyUI · Python environment",
       markers: ["pyvenv.cfg", "bin/activate"]),
     Rule(
-      path: "~/comfy/ComfyUI/venv", name: "ComfyUI · Projektumgebung",
+      path: "~/comfy/ComfyUI/venv", name: "ComfyUI · Project environment",
       markers: ["pyvenv.cfg", "bin/activate"]),
     Rule(
-      path: "~/.hermes/hermes-agent/venv", name: "Hermes · Python-Umgebung",
+      path: "~/.hermes/hermes-agent/venv", name: "Hermes · Python environment",
       markers: ["pyvenv.cfg", "bin/activate"]),
     Rule(
-      path: "~/.vscode/extensions", name: "Visual Studio Code · Erweiterungen",
+      path: "~/.vscode/extensions", name: "Visual Studio Code · Extensions",
       markers: ["extensions.json"], consumers: ["com.microsoft.VSCode"]),
     Rule(
-      path: "~/.cursor/extensions", name: "Cursor · Erweiterungen", markers: ["extensions.json"],
+      path: "~/.cursor/extensions", name: "Cursor · Extensions", markers: ["extensions.json"],
       consumers: ["com.todesktop.230313mzl4w4u92"]),
     Rule(
-      path: "~/.antigravity/extensions", name: "Antigravity · Erweiterungen",
+      path: "~/.antigravity/extensions", name: "Antigravity · Extensions",
       markers: ["extensions.json"], consumers: ["com.google.antigravity"]),
     Rule(
-      path: "~/.antigravity-ide/extensions", name: "Antigravity IDE · Erweiterungen",
+      path: "~/.antigravity-ide/extensions", name: "Antigravity IDE · Extensions",
       markers: ["extensions.json"], consumers: ["com.google.antigravity-ide"]),
   ]
   // Large developer tools may be shared by independent projects. Each installed version
@@ -114,6 +133,10 @@ enum DataCatalog {
     }
   }
 
+  static func identifier(for path: String) -> String {
+    "data-" + hex(SHA256.hash(data: Data(path.utf8))).prefix(24)
+  }
+
   static func installed(home: URL = fm.homeDirectoryForCurrentUser) -> [Recipe] {
     var recipes = [Recipe]()
     var brewConsumers: [String: [String: Set<String>]] = [:]
@@ -134,34 +157,21 @@ enum DataCatalog {
           })
         else { continue }
         let relative = rule.children ? rule.path + "/" + path.lastPathComponent : rule.path
-        let key = String(hex(SHA256.hash(data: Data(relative.utf8))).prefix(24))
         var recipe = Recipe(
-          id: "data-" + key,
+          id: identifier(for: relative),
           title: rule.name + (rule.children ? " · " + path.lastPathComponent : ""),
           components: [relative], archives: [.externalDisk, .nas, .internalDisk],
           externalInstall: false, closeApps: rule.consumers)
-        recipe.scopeNote =
-          "Eigenständiges Datenpaket. Erkannt an " + rule.markers.joined(separator: " und ")
-          + ". Rückkehr an den ursprünglichen Pfad."
-        if rule.path == "~/.lmstudio/extensions/backends" {
-          recipe.scopeNote =
-            "Installierte Backends einschließlich ihrer gemeinsam genutzten MLX-, Python- und Torch-Laufzeitpakete. LM Studio und lokale Inferenzserver vor dem Auslagern beenden."
-        }
-        if rule.path == "~/Library/Android/sdk" {
-          recipe.scopeNote =
-            "Gemeinsam nutzbares SDK für Android Studio, Unity und Kommandozeilen-Builds. Projekte können es über ihren konfigurierten SDK-Pfad verwenden."
-        }
+        recipe.scopeNote = rule.scopeNote
         if rule.path.contains("/Cellar/") {
           let cellar = base.deletingLastPathComponent()
           if brewConsumers[cellar.path] == nil {
             brewConsumers[cellar.path] = installedConsumers(in: cellar)
           }
           let users = brewConsumers[cellar.path]?[base.lastPathComponent]?.sorted() ?? []
-          recipe.scopeNote =
-            "Installierter Homebrew-Keg am festen Versionspfad. Verlinkte Befehle und abhängige Programme benötigen ihn. Vor dem Auslagern alle Nutzer beenden. Eine Neuinstallation oder Aktualisierung kann den Rückkehrpfad belegen."
           if !users.isEmpty {
             recipe.scopeNote? +=
-              " Laut lokalen Installationsbelegen verwendet von " + users.joined(separator: ", ")
+              Rule.dependentsPrefix + users.joined(separator: ", ")
               + "."
           }
         }

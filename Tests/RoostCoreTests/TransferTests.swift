@@ -103,7 +103,7 @@ final class TransferTests: XCTestCase {
     var modified = false
     XCTAssertThrowsError(
       try library.archive("example", directory: storage, place: .internalDisk) { phase, _ in
-        if phase == "Archivieren" && !modified {
+        if phase == "Archiving" && !modified {
           modified = true
           do { try Data("second".utf8).write(to: file) } catch {
             XCTFail(error.localizedDescription)

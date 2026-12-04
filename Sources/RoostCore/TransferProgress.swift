@@ -15,7 +15,7 @@ public enum TransferEvent {
 }
 
 public struct TransferMeter {
-  public private(set) var title = "Vorbereiten"
+  public private(set) var title = "Preparing"
   public private(set) var bytes: Int64 = 0
   private var total: Int64 = 0
   private var pass = 1

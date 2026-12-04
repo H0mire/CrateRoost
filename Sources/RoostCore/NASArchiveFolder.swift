@@ -27,7 +27,7 @@ public enum NASArchiveFolder {
         relativeTo: nil, bookmarkDataIsStale: &stale)
     else {
       throw RoostError(
-        "NAS-Ordner nicht erreichbar. Verbinde die Freigabe oder wähle in den Einstellungen einen anderen Ordner."
+        "The NAS folder is unavailable. Connect the share or select another folder in Settings."
       )
     }
     try validate(directory)
@@ -37,11 +37,11 @@ public enum NASArchiveFolder {
   private static func validate(_ directory: URL) throws {
     try ensureDirectory(directory)
     guard try Place.detect(directory) == .nas else {
-      throw RoostError("Wähle einen Ordner auf einer eingebundenen Netzwerkfreigabe.")
+      throw RoostError("Choose a folder on a mounted network share.")
     }
     let values = try directory.resourceValues(forKeys: [.isWritableKey, .volumeIsReadOnlyKey])
     guard values.isWritable == true, values.volumeIsReadOnly != true else {
-      throw RoostError("Der NAS-Ordner ist nicht beschreibbar.")
+      throw RoostError("The NAS folder is not writable.")
     }
   }
 }

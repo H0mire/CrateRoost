@@ -32,7 +32,7 @@ struct PackageList: View {
       })
     let query = usageQuery
     List(selection: $model.selection) {
-      Section("Pakete") {
+      Section("Packages") {
         ForEach(sort.ordered(model.entries, ascending: ascending, dates: dates, bytes: bytes)) {
           entry in
           Label {
@@ -41,13 +41,13 @@ struct PackageList: View {
               if sort == .size {
                 Text(
                   bytes[entry.id].map(formatBytes)
-                    ?? (model.measuring ? "Wird gemessen …" : "Größe unbekannt")
+                    ?? (model.measuring ? "Measuring…" : "Size unknown")
                 )
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
               } else if sort == .lastUsed {
                 Text(
-                  dates[entry.id]?.formatted(date: .abbreviated, time: .shortened)
-                    ?? (readingDates ? "Wird ermittelt …" : "Nutzung unbekannt")
+                  dates[entry.id]?.formatted(dateStyle)
+                    ?? (readingDates ? "Checking usage…" : "Last use unknown")
                 )
                 .font(.caption).foregroundStyle(.secondary)
               }
@@ -62,7 +62,7 @@ struct PackageList: View {
     .safeAreaInset(edge: .top, spacing: 0) {
       HStack {
         Picker(
-          "Sortieren",
+          "Sort by",
           selection: Binding(
             get: { sort },
             set: { newValue in
@@ -72,19 +72,19 @@ struct PackageList: View {
               }
             })
         ) {
-          Text("Alphabetisch").tag(PackageSort.name)
-          Text("Zuletzt genutzt").tag(PackageSort.lastUsed)
-          Text("Größe").tag(PackageSort.size)
+          Text("Name").tag(PackageSort.name)
+          Text("Last used").tag(PackageSort.lastUsed)
+          Text("Size").tag(PackageSort.size)
         }.pickerStyle(.menu)
         Button {
           ascending.toggle()
         } label: {
           Image(systemName: ascending ? "arrow.up" : "arrow.down")
         }.buttonStyle(.borderless)
-          .accessibilityLabel("Sortierrichtung umkehren")
-          .accessibilityValue(ascending ? "Aufsteigend" : "Absteigend")
+          .accessibilityLabel("Reverse sort order")
+          .accessibilityValue(ascending ? "Ascending" : "Descending")
           .help(
-            ascending ? "Aufsteigend · Reihenfolge umkehren" : "Absteigend · Reihenfolge umkehren")
+            ascending ? "Ascending · Reverse sort order" : "Descending · Reverse sort order")
       }.padding(.horizontal, 12).padding(.vertical, 7).background(.bar)
     }
     .task(id: query) {

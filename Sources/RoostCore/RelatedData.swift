@@ -21,7 +21,7 @@ public struct ReferenceSize: Codable {
     var s = stat()
     try ensureDirectory(url)
     guard lstat(url.path, &s) == 0 else {
-      throw RoostError("Datenträger ist nicht identifizierbar.")
+      throw RoostError("Could not identify the volume.")
     }
     let volume =
       try url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
@@ -42,7 +42,7 @@ public struct ReferenceSize: Codable {
     let file = try record(url)
     let usage = DirectoryUsage.measure(url)
     guard usage.complete, try file == record(url) else {
-      throw RoostError("Ordner nicht vollständig lesbar oder Datenträger gewechselt.")
+      throw RoostError("Could not read the entire folder, or the volume changed.")
     }
     let result = Self(bytes: usage.bytes, date: Date())
     try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -69,22 +69,22 @@ extension Recipe {
     }
     switch bundleID {
     case "com.obsproject.obs-studio":
-      add("obs-studio/basic/profiles", "OBS-Profilordner laut Paketrezept")
-      add("obs-studio/basic/scenes", "OBS-Szenensammlungen laut Paketrezept")
+      add("obs-studio/basic/profiles", "OBS profile folder identified by the package recipe")
+      add("obs-studio/basic/scenes", "OBS scene collections identified by the package recipe")
     case "com.google.android.studio":
       let google = support.appendingPathComponent("Google")
       for name in (try? fm.contentsOfDirectory(atPath: google.path)) ?? []
       where name.range(of: #"^AndroidStudio[0-9]+(\.[0-9]+)*$"#, options: .regularExpression) != nil
       {
-        add("Google/" + name, "Versionsbezogener Android-Studio-Konfigurationsordner")
+        add("Google/" + name, "Configuration folder for this version of Android Studio")
       }
       let sdk = home.appendingPathComponent("Library/Android/sdk").resolvingSymlinksInPath()
       if fm.fileExists(atPath: sdk.appendingPathComponent("platform-tools/adb").path) {
-        candidates.append((sdk, "Gemeinsam genutztes Android-SDK", false))
+        candidates.append((sdk, "Shared Android SDK", false))
       }
     case "com.DAZ.DAZStudio":
-      add("DAZ 3D/Studio6/ShaderMixer", "DAZ Studio · Shader-Mixer")
-      add("DAZ 3D/Studio6/shaders", "DAZ Studio · Shader")
+      add("DAZ 3D/Studio6/ShaderMixer", "DAZ Studio · Shader Mixer")
+      add("DAZ 3D/Studio6/shaders", "DAZ Studio · Shaders")
       for domain in ["com.daz.Studio6", "com.daz.Studio"] {
         let config = home.appendingPathComponent("Library/Preferences/" + domain + ".plist")
         if let bytes = try? Data(contentsOf: config),
@@ -99,7 +99,7 @@ extension Recipe {
               {
                 candidates.append(
                   (
-                    URL(fileURLWithPath: path), "In DAZ Studio konfigurierte Inhaltsbibliothek",
+                    URL(fileURLWithPath: path), "Content library configured in DAZ Studio",
                     false
                   ))
               }
@@ -109,9 +109,9 @@ extension Recipe {
         }
       }
     default:
-      add(bundleID, "Ordnername entspricht der Bundle-ID")
+      add(bundleID, "Folder name matches the bundle ID")
       let name = app.deletingPathExtension().lastPathComponent
-      if name.count >= 4 { add(name, "Gleicher Programmname · Zuordnung prüfen") }
+      if name.count >= 4 { add(name, "Same app name · Verify the association") }
     }
     let otherCopy = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleID).contains
     {
@@ -151,7 +151,7 @@ extension Library {
     guard !entry.needsRecovery, entry.archive == nil,
       entry.active?.map(\.path) == entry.recipe.originals.map(\.path)
     else {
-      throw RoostError("Die Auswahl ist nur am ursprünglichen Installationsort möglich.")
+      throw RoostError("Additional folders can only be selected at the original install location.")
     }
     var selected = entry.recipe.selectedSupport ?? []
     if included {
@@ -161,12 +161,12 @@ extension Library {
           $0.url.path == path.path && $0.selectable
         })
       else {
-        throw RoostError("Dieser Zusatzordner ist nicht mehr verfügbar oder bereits zugeordnet.")
+        throw RoostError("This additional folder is unavailable or already assigned.")
       }
       selected.append(path.path)
       entry.recipe.components.append(path.path)
     } else {
-      guard selected.contains(path.path) else { throw RoostError("Kein optionaler Bestandteil.") }
+      guard selected.contains(path.path) else { throw RoostError("Not an optional component.") }
       selected.removeAll { $0 == path.path }
       entry.recipe.components.removeAll { $0 == path.path }
     }
